@@ -32,10 +32,13 @@ configure();
 const publicKey = () => keys().pub;
 
 // endpoints aceitos: só HTTPS de serviços de push (ou local, em teste)
+const PUSH_HOSTS = ['fcm.googleapis.com', 'android.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com',
+  ...String(process.env.PUSH_ALLOW_HOSTS || '').split(',').map(s => s.trim()).filter(Boolean)];   // (extra só para testes)
 function validEndpoint(u) {
   try {
     const url = new URL(u);
-    if (url.protocol === 'https:') return true;
+    if (url.protocol === 'https:' && !url.port && !url.username && PUSH_HOSTS.some(h => url.hostname === h || url.hostname.endsWith('.' + h))) return true;
+    if (url.protocol === 'https:' && process.env.PUSH_ALLOW_HOSTS && PUSH_HOSTS.includes(url.host)) return true;
     return process.env.PUSH_ALLOW_LOCAL === '1' && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
   } catch { return false; }
 }

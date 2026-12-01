@@ -276,6 +276,7 @@ const EVENT_NAMES = {
   admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
   referral_review: ['Convite suspeito (em análise)', 'wait'], referral_approved: ['Convite aprovado', 'ok'],
   referral_rejected: ['Convite recusado', 'bad'],
+  auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
   user_blocked: ['Usuário bloqueado', 'wait'], user_unblocked: ['Usuário desbloqueado', 'ok'],
 };
 const REASONS = { honeypot: 'robô (campo armadilha)', too_fast: 'robô (preencheu rápido demais)', disposable_email: 'e-mail temporário',

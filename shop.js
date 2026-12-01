@@ -211,7 +211,14 @@ function markPaid(orderId, how, req) {
   });
 }
 
-async function createOrder(user, { packageId, quantity }, req) {
+// um pedido por vez por jogador: cliques simultâneos não conseguem furar o limite de gastos nem o máximo de pedidos abertos
+const creating = new Set();
+async function createOrder(user, opts, req) {
+  if (creating.has(user.id)) throw fail(429, 'Aguarde, estamos gerando seu pedido.');
+  creating.add(user.id);
+  try { return await createOrderNow(user, opts, req); } finally { creating.delete(user.id); }
+}
+async function createOrderNow(user, { packageId, quantity }, req) {
   const cfg = getConfig();
   if (!cfg.enabled) throw fail(400, 'A loja está fechada no momento.');
   let pkg;
@@ -249,7 +256,8 @@ async function createOrder(user, { packageId, quantity }, req) {
 
 // Mercado Pago: reconsulta o pagamento na API e libera se aprovado (nunca confia só no aviso)
 async function syncMercadoPago(order, req) {
-  if (order.method !== 'mercadopago' || !order.mp_payment_id || !OPEN.includes(order.status) || !mp.configured()) return order;
+  // (pedido cancelado/expirado também é consultado: se o cliente pagou mesmo assim, os coins precisam ser liberados)
+  if (order.method !== 'mercadopago' || !order.mp_payment_id || !['pending', 'claimed', 'canceled', 'expired'].includes(order.status) || !mp.configured()) return order;
   const p = await mp.getPayment(order.mp_payment_id);
   const amountOk = Math.round(Number(p.transaction_amount) * 100) === order.amount_cents;
   if (p.status === 'approved' && p.external_reference === order.code && amountOk) markPaid(order.id, `mercadopago #${p.id}`, req);
@@ -264,7 +272,7 @@ async function getUserOrder(user, code, req) {
   let o = db.prepare('SELECT * FROM orders WHERE code = ? AND user_id = ?').get(String(code), user.id);
   if (!o) throw fail(404, 'Pedido não encontrado.');
   // consulta o Mercado Pago no máximo a cada 4 s por pedido
-  if (o.method === 'mercadopago' && OPEN.includes(o.status) && Date.now() - (lastSync.get(o.id) || 0) > 4000) {
+  if (o.method === 'mercadopago' && [...OPEN, 'canceled', 'expired'].includes(o.status) && Date.now() - (lastSync.get(o.id) || 0) > 4000) {
     lastSync.set(o.id, Date.now());
     try { o = await syncMercadoPago(o, req); } catch (e) { console.error(e.message); }
   }
@@ -280,8 +288,9 @@ function claimOrder(user, code, req) {
   if (r.changes) af.logEvent('purchase_claimed', { req, userId: user.id, detail: code });
   return !!r.changes;
 }
+// o jogador só cancela pedido que ainda não avisou ter pago
 function cancelOrder(user, code) {
-  return !!db.prepare("UPDATE orders SET status = 'canceled' WHERE code = ? AND user_id = ? AND status IN ('pending','claimed')").run(String(code), user.id).changes;
+  return !!db.prepare("UPDATE orders SET status = 'canceled' WHERE code = ? AND user_id = ? AND status = 'pending'").run(String(code), user.id).changes;
 }
 
 // ---------- admin ----------

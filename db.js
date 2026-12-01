@@ -95,6 +95,15 @@ addColumn('users', 'locked_until', 'TEXT');
 addColumn('spins', 'code', 'TEXT');
 // afiliados
 addColumn('users', 'ref_code', 'TEXT');
+// e-mail canônico (sem "+apelido" e, no Gmail, sem pontos) para impedir várias contas com o mesmo e-mail
+addColumn('users', 'email_canon', 'TEXT');
+for (const u of db.prepare('SELECT id, email FROM users WHERE email_canon IS NULL').all()) {
+  let [local, domain] = u.email.toLowerCase().split('@'); local = local.split('+')[0];
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  db.prepare('UPDATE users SET email_canon = ? WHERE id = ?').run(local + '@' + domain, u.id);
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_users_email_canon ON users(email_canon)');
 addColumn('users', 'referred_by', 'INTEGER');
 addColumn('users', 'ref_status', 'TEXT');               // pending | counted | review | rejected
 addColumn('users', 'ref_progress', 'INTEGER NOT NULL DEFAULT 0');

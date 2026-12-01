@@ -48,6 +48,7 @@ function status(userId) {
 // valor em reais vindo do formulário → centavos (vazio = sem limite)
 function parseLimit(v) {
   if (v === null || v === undefined || String(v).trim() === '') return null;
+  if (/[^\d\s.,R$]/i.test(String(v))) throw fail(400, 'Limite inválido: digite só o valor em reais (ex.: 50 ou 50,00).');
   const n = Math.round(Number(String(v).replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100);
   if (!Number.isInteger(n) || n < 100 || n > 100_000_00) throw fail(400, 'Limite inválido: use um valor entre R$ 1,00 e R$ 100.000,00, ou deixe em branco para sem limite.');
   return n;

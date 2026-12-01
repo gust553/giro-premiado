@@ -38,6 +38,12 @@ if (weak) {
   console.warn('⚠️  AVISO: ' + msg + ' Em produção o servidor não inicia assim.');
 }
 
+if (IS_PROD && !process.env.TRUST_PROXY)
+  console.warn('⚠️  AVISO: defina TRUST_PROXY=1 quando o site roda atrás da hospedagem/proxy (Render, Railway, Caddy...). ' +
+    'Sem isso todos os jogadores parecem ter o mesmo IP e os limites antifraude bloqueiam gente honesta.');
+if (/^(true|\*)$/i.test(process.env.TRUST_PROXY || ''))
+  console.warn('⚠️  AVISO: TRUST_PROXY=true deixa qualquer um falsificar o IP. Use o número de proxies (normalmente 1).');
+
 const app = express();
 app.disable('x-powered-by');
 app.use(compression());   // textos (HTML, CSS, JS, JSON) vão comprimidos: ~4x menos dados no celular
@@ -63,6 +69,8 @@ const jsonSmall = express.json({ limit: '20kb' }), jsonBig = express.json({ limi
 app.use((req, res, next) => (req.path.startsWith('/api/admin/announcements') ? jsonBig : jsonSmall)(req, res, next));
 app.use(cookieParser());
 app.use(af.deviceMiddleware(JWT_SECRET));
+
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 // Proteção CSRF: toda escrita na API precisa ser JSON (um site de terceiros não consegue enviar isso sem permissão)
 app.use('/api', (req, res, next) => {
@@ -134,6 +142,16 @@ function requireAdmin(req, res, next) {
 // ID da plataforma: pedido no cadastro só quando ativado no admin
 const pidRequired = () => getSetting('require_platform_id', '1') === '1';
 const approvalRequired = () => getSetting('require_approval', '1') === '1';   // 0 = contas novas já entram aprovadas
+
+// e-mail canônico: ignora "+apelido" e, no Gmail, os pontos (maria+1@gmail.com = m.aria@gmail.com = maria@gmail.com)
+function canonEmail(e) {
+  let [local, domain] = String(e).toLowerCase().split('@');
+  local = local.split('+')[0];
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  return local + '@' + domain;
+}
+const BCRYPT_DUMMY = bcrypt.hashSync('nao-existe-' + crypto.randomBytes(8).toString('hex'), 10);
 
 function publicUser(u) {
   return { id: u.id, name: u.name, email: u.email, phone: u.phone, platform_id: u.platform_id,
@@ -221,7 +239,7 @@ app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
     return res.status(block.reason === 'too_fast' || block.reason === 'honeypot' ? 400 : 403).json({ error: block.msg });
   }
 
-  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email))
+  if (db.prepare('SELECT 1 FROM users WHERE email = ? OR email_canon = ?').get(email, canonEmail(email)))
     return res.status(409).json({ error: 'Este e-mail já está cadastrado.' });
   if (db.prepare('SELECT 1 FROM users WHERE phone = ?').get(phone))
     return res.status(409).json({ error: 'Este telefone já está cadastrado.' });
@@ -235,14 +253,23 @@ app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
   const referredBy = inviter && !inviter.blocked ? inviter.id : null;
 
   const hash = bcrypt.hashSync(password, 10);
-  const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, platform_id, reg_ip, reg_device, last_ip, ref_code, referred_by, ref_status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(name, email, phone, hash, platform_id, req.ip, req.device, req.ip, aff.newRefCode(), referredBy, referredBy ? 'pending' : null);
+  const r = db.prepare(`INSERT INTO users (name, email, email_canon, phone, password_hash, platform_id, reg_ip, reg_device, last_ip, ref_code, referred_by, ref_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(name, email, canonEmail(email), phone, hash, platform_id, req.ip, req.device, req.ip, aff.newRefCode(), referredBy, referredBy ? 'pending' : null);
   const id = Number(r.lastInsertRowid);
   af.touchDevice(id, req);
   af.logEvent('register', { req, userId: id });
   bonus.onRegister(id, req);
-  if (!approvalRequired()) approveUser(id, req);   // aprovação automática (desligada no admin)
+  // aprovação automática (desligada no admin). Antitrapaça: conta criada no mesmo aparelho ou rede de outra
+  // fica pendente para o admin olhar (é assim que alguém criaria várias contas para ganhar bônus de novo).
+  if (!approvalRequired()) {
+    // (mesmo aparelho a qualquer tempo, ou mesma rede com outro cadastro nos últimos 7 dias: redes de celular
+    //  são compartilhadas por muita gente honesta, então IP sozinho só conta para cadastros recentes)
+    const suspicious = db.prepare(`SELECT 1 FROM user_devices WHERE device = ? AND user_id <> ? LIMIT 1`).get(req.device, id)
+      || db.prepare(`SELECT 1 FROM users WHERE reg_ip = ? AND id <> ? AND created_at > datetime('now', '-7 days') LIMIT 1`).get(req.ip, id);
+    if (suspicious) af.logEvent('auto_approval_held', { req, userId: id, detail: 'mesmo aparelho ou rede de outra conta recente' });
+    else approveUser(id, req);
+  }
   sign({ id, role: 'user' }, res, 'session', 24 * 7);
   res.json({ ok: true });
 });
@@ -252,7 +279,9 @@ app.post('/api/login', af.limit('login', 20, 900_000), (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (user && af.isLocked(user))
     return res.status(429).json({ error: 'Conta temporariamente travada por muitas senhas erradas. Tente mais tarde.' });
-  if (!user || !bcrypt.compareSync(String(req.body?.password || ''), user.password_hash)) {
+  // (sempre compara uma senha, mesmo se o e-mail não existir: o tempo de resposta não revela quem tem conta)
+  const passOk = bcrypt.compareSync(String(req.body?.password || '').slice(0, 200), user ? user.password_hash : BCRYPT_DUMMY);
+  if (!user || !passOk) {
     if (user) af.loginFailed(user, req);
     af.logEvent('login_failed', { req, userId: user?.id, detail: email });
     return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
@@ -339,7 +368,7 @@ app.post('/api/webhooks/mercadopago', af.limit('mp_webhook', 120, 60_000), async
 });
 
 // nome de quem convidou (para mostrar no cadastro)
-app.get('/api/ref/:code', (req, res) => {
+app.get('/api/ref/:code', af.limit('ref_lookup', 30, 600_000), (req, res) => {
   const u = aff.findByCode(req.params.code);
   if (!u || u.blocked || aff.getConfig().mode === 'off') return res.status(404).json({ error: 'Convite inválido.' });
   res.json({ name: aff.firstName(u.name) });
@@ -498,7 +527,7 @@ app.get('/api/admin/stats', (req, res) => {
     ordersReview: db.prepare("SELECT COUNT(*) c FROM orders WHERE status = 'claimed'").get().c,
     shopEnabled: shop.getConfig().enabled,
     alerts: db.prepare(`SELECT COUNT(*) c FROM security_events WHERE created_at > datetime('now', '-1 day')
-      AND type IN ('register_blocked','account_locked','admin_login_failed','admin_2fa_failed','duplicate_platform_id','rate_limited','referral_review')`).get().c,
+      AND type IN ('register_blocked','account_locked','admin_login_failed','admin_2fa_failed','duplicate_platform_id','rate_limited','referral_review','auto_approval_held','purchase_mismatch')`).get().c,
   });
 });
 
