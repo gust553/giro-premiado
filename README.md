@@ -44,6 +44,23 @@ No admin, aba **Resgate do prêmio**, escolha o canal e informe o link:
 
 Quando alguém ganha, aparece confete, som de vitória e o botão de resgate. O botão também fica no histórico do jogador até você marcar o prêmio como entregue. O **código do resgate** (#número) é o mesmo que aparece na aba **Giros & Entregas**, para você conferir.
 
+## Loja de tokens (compra com Pix)
+
+Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do saldo, e o botão de girar vira **🛒 Comprar giros** quando os tokens acabam. Você cria os **pacotes** (quantidade de tokens + preço, com etiqueta opcional e destaque "🔥 mais vendido").
+
+**Pix manual (sem taxas)**
+1. Em **Configuração da loja**, escolha *Pix manual* e preencha tipo e chave Pix, nome e cidade de quem recebe.
+2. O jogador escolhe o pacote e recebe um QR Code / Pix Copia e Cola com o **valor exato** e o **código do pedido** como identificador (ex.: `GP7KQ2M9XA`).
+3. Depois de pagar, ele toca em **Já paguei** e o pedido aparece em **Pedidos → Para conferir** (com contador na aba).
+4. Você confere no app do banco e clica **Aprovar**: os tokens caem na hora e o jogador vê a comemoração.
+
+**Pix automático (Mercado Pago)**
+1. Crie uma aplicação no Mercado Pago e configure no servidor: `MP_ACCESS_TOKEN`, `PUBLIC_URL` e `MP_WEBHOOK_SECRET`.
+2. Cadastre o webhook `https://SEU-SITE/api/webhooks/mercadopago` com o evento **Pagamentos**.
+3. Escolha *Pix automático* no admin. O pagamento é confirmado sozinho em segundos.
+
+**Segurança da loja:** a chave do Mercado Pago fica só no servidor; todo aviso de pagamento tem a assinatura conferida e o pagamento é sempre **reconsultado na API** (valor, código do pedido e situação) antes de liberar tokens; cada pedido só libera tokens uma vez; no máximo 3 pedidos em aberto por conta. Opcionalmente, compras geram comissão no modo % dos afiliados.
+
 ## Afiliados (convites)
 
 Cada jogador tem um link de convite (`/?ref=CODIGO`) com botão de copiar e de enviar pelo WhatsApp. Na aba **🤝 Afiliados** do admin você escolhe um modo:

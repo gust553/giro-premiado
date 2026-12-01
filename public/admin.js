@@ -62,7 +62,7 @@ $('#logoutAllBtn').onclick = async () => {
 document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
-  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup })[b.dataset.tab]();
+  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop })[b.dataset.tab]();
 });
 
 async function loadStats() {
@@ -74,6 +74,8 @@ async function loadStats() {
   $('#alertBadge').textContent = s.alerts;
   $('#alertBadge').classList.toggle('hidden', !s.alerts);
   paintReviewBadge(s.reviews);
+  $('#ordersBadge').textContent = s.ordersReview;
+  $('#ordersBadge').classList.toggle('hidden', !s.ordersReview);
 }
 
 // ---------- usuários ----------
@@ -260,6 +262,8 @@ const EVENT_NAMES = {
   account_locked: ['🔒 Conta travada', 'bad'], duplicate_platform_id: ['♊ ID da plataforma repetido', 'bad'],
   rate_limited: ['⏱️ Excesso de tentativas', 'wait'], admin_login_failed: ['🛑 Senha do admin errada', 'bad'],
   admin_2fa_failed: ['🛑 Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['✅ 2FA do admin ativado', 'ok'],
+  purchase_paid: ['💰 Compra paga', 'ok'], purchase_rejected: ['❌ Compra recusada', 'bad'], purchase_mismatch: ['⚠️ Pagamento não confere', 'bad'],
+  mp_webhook_invalid: ['🛑 Aviso falso do Mercado Pago', 'bad'],
   admin_2fa_reset: ['♻️ 2FA do admin resetado', 'wait'], admin_backup: ['💾 Backup baixado', 'ok'], admin_logout_all: ['🚪 Admin saiu de todos', 'ok'],
   referral_review: ['🔎 Convite suspeito (em análise)', 'wait'], referral_approved: ['✅ Convite aprovado', 'ok'],
   referral_rejected: ['❌ Convite recusado', 'bad'],
@@ -391,6 +395,129 @@ $('#pidToggle').onchange = async e => {
     $('#signupMsg').className = 'msg ok';
     $('#signupMsg').textContent = r.require_platform_id ? '✅ O ID da plataforma agora é pedido no cadastro.' : '✅ O campo ID da plataforma foi removido do cadastro.';
   } catch (err) { $('#signupMsg').className = 'msg err'; $('#signupMsg').textContent = err.message; e.target.checked = !e.target.checked; }
+};
+
+// ---------- loja ----------
+const brl = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const ORDER_ST = { pending: ['Aguardando pagamento', 'wait'], claimed: ['Jogador diz que pagou', 'risk'], paid: ['Pago', 'ok'],
+  rejected: ['Recusado', 'bad'], canceled: ['Cancelado', 'wait'], expired: ['Expirado', 'wait'] };
+let packages = [];
+
+async function loadShop() {
+  const d = await api('/api/admin/shop');
+  const st = d.stats;
+  $('#shopStats').innerHTML = [['Para conferir', st.review], ['Vendas hoje', brl(st.todayCents)], ['Vendas no mês', brl(st.monthCents)],
+    ['Pedidos pagos', st.paidCount], ['Tokens vendidos', st.tokensSold]].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  packages = d.packages;
+  $('#pkgBody').innerHTML = packages.map(p => `<tr data-id="${p.id}">
+      <td>🪙 <b>${p.tokens}</b> tokens ${p.highlight ? '<span class="badge wait">🔥 mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
+      <td><b>${brl(p.price_cents)}</b></td><td>${brl(p.price_cents / p.tokens)}</td>
+      <td>${p.active ? '<span class="badge ok">Na loja</span>' : '<span class="badge bad">Inativo</span>'}</td>
+      <td><div class="row"><button class="btn sm" data-pkg="edit">Editar</button><button class="btn sm danger" data-pkg="del">Excluir</button></div></td>
+    </tr>`).join('') || '<tr><td colspan="5" class="hint">Nenhum pacote. Crie o primeiro acima (ex.: 10 tokens por R$ 5,00).</td></tr>';
+
+  const c = d.config, f = $('#shopForm');
+  f.enabled.checked = c.enabled;
+  f.querySelector(`[name=method][value=${c.method}]`).checked = true;
+  f.pixKeyType.value = c.pixKeyType; f.pixKey.value = c.pixKey; f.pixName.value = c.pixName; f.pixCity.value = c.pixCity;
+  f.affiliateOnPurchase.checked = c.affiliateOnPurchase;
+  const hook = (c.publicUrl || location.origin).replace(/\/$/, '') + '/api/webhooks/mercadopago';
+  $('#mpCfg').innerHTML = c.mpConfigured
+    ? `<p>✅ Mercado Pago conectado.${c.publicUrl ? '' : ' <b>Falta PUBLIC_URL</b>: sem ela os tokens ainda caem (o site confere o pagamento enquanto o jogador está na tela), mas o aviso automático não chega.'}</p>
+       <p class="hint">URL de notificação (webhook): <code>${esc(hook)}</code>${c.mpWebhookSecret ? ' · assinatura secreta configurada ✅' : ' · configure também <code>MP_WEBHOOK_SECRET</code>'}</p>`
+    : `<p><b>Para ligar o Mercado Pago:</b></p>
+       <ol class="hint steps">
+         <li>Crie uma conta em <b>mercadopago.com.br</b> e uma aplicação em <b>Seu negócio → Configurações → Credenciais</b>.</li>
+         <li>Copie o <b>Access Token de produção</b> e adicione no Render, em <b>Environment</b>, como <code>MP_ACCESS_TOKEN</code>.</li>
+         <li>Adicione também <code>PUBLIC_URL</code> com o endereço do site (ex.: https://giro-premiado.onrender.com).</li>
+         <li>Em <b>Webhooks</b> no Mercado Pago, cadastre a URL <code>${esc(hook)}</code> com o evento <b>Pagamentos</b>, e copie a assinatura secreta para <code>MP_WEBHOOK_SECRET</code>.</li>
+       </ol>
+       <p class="hint">Por segurança, a chave do Mercado Pago fica só no servidor e nunca aparece neste painel.</p>`;
+  paintShopMethod();
+  loadOrders();
+}
+function paintShopMethod() {
+  const m = $('#shopForm').querySelector('[name=method]:checked')?.value;
+  $('#manualCfg').classList.toggle('hidden', m !== 'manual');
+  $('#mpCfg').classList.toggle('hidden', m !== 'mercadopago');
+}
+$('#shopForm').addEventListener('change', paintShopMethod);
+
+$('#shopForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const body = { enabled: f.enabled.checked, method: f.querySelector('[name=method]:checked')?.value,
+    pixKeyType: f.pixKeyType.value, pixKey: f.pixKey.value, pixName: f.pixName.value, pixCity: f.pixCity.value,
+    affiliateOnPurchase: f.affiliateOnPurchase.checked };
+  try {
+    await api('/api/admin/shop/config', { method: 'PUT', body });
+    $('#shopMsg').className = 'msg ok'; $('#shopMsg').textContent = '  Salvo!';
+    loadShop();
+  } catch (err) { $('#shopMsg').className = 'msg err'; $('#shopMsg').textContent = '  ' + err.message; }
+};
+
+function resetPkgForm() { const f = $('#pkgForm'); f.reset(); f.id.value = ''; f.active.checked = true; }
+$('#pkgCancel').onclick = resetPkgForm;
+$('#pkgForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const body = { tokens: f.tokens.value, price: f.price.value, label: f.label.value, highlight: f.highlight.checked, active: f.active.checked };
+  try {
+    await api(f.id.value ? `/api/admin/shop/packages/${f.id.value}` : '/api/admin/shop/packages', { method: f.id.value ? 'PUT' : 'POST', body });
+    $('#pkgMsg').className = 'msg ok'; $('#pkgMsg').textContent = 'Pacote salvo!';
+    resetPkgForm(); loadShop();
+  } catch (err) { $('#pkgMsg').className = 'msg err'; $('#pkgMsg').textContent = err.message; }
+};
+$('#pkgBody').onclick = async e => {
+  const b = e.target.closest('[data-pkg]'); if (!b) return;
+  const p = packages.find(x => x.id == b.closest('tr').dataset.id);
+  if (b.dataset.pkg === 'edit') {
+    const f = $('#pkgForm');
+    f.id.value = p.id; f.tokens.value = p.tokens; f.price.value = (p.price_cents / 100).toFixed(2).replace('.', ',');
+    f.label.value = p.label || ''; f.highlight.checked = !!p.highlight; f.active.checked = !!p.active;
+    f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } else if (confirm(`Excluir o pacote de ${p.tokens} tokens?`)) {
+    await api(`/api/admin/shop/packages/${p.id}`, { method: 'DELETE' }); loadShop();
+  }
+};
+
+let orderTimer;
+$('#orderFilter').onchange = loadOrders;
+$('#orderSearch').oninput = () => { clearTimeout(orderTimer); orderTimer = setTimeout(loadOrders, 250); };
+async function loadOrders() {
+  const qs = new URLSearchParams({ filter: $('#orderFilter').value, q: $('#orderSearch').value.trim() });
+  const orders = await api('/api/admin/shop/orders?' + qs);
+  $('#ordersBody').innerHTML = orders.map(o => {
+    const [label, cls] = ORDER_ST[o.status] || [o.status, 'wait'];
+    const open = o.status === 'pending' || o.status === 'claimed';
+    return `<tr data-id="${o.id}" data-code="${esc(o.code)}" data-amount="${o.amount_cents}" data-tokens="${o.tokens}" data-name="${esc(o.name)}">
+      <td><code><b>${esc(o.code)}</b></code><br><small class="hint">${fmtDate(o.created_at)} · ${o.method === 'mercadopago' ? 'Mercado Pago' : 'Pix manual'}</small></td>
+      <td>${esc(o.name)}<br><small class="hint">${esc(o.email)}</small></td>
+      <td>🪙 ${o.tokens}</td><td><b>${brl(o.amount_cents)}</b></td>
+      <td><span class="badge ${cls}">${label}</span>${o.paid_at ? `<br><small class="hint">${fmtDate(o.paid_at)}</small>` : ''}</td>
+      <td>${open ? `<div class="row">
+        ${o.method === 'mercadopago' ? '<button class="btn sm" data-ord="sync">Consultar</button>' : ''}
+        <button class="btn sm primary" data-ord="approve">Aprovar</button>
+        <button class="btn sm danger" data-ord="reject">Recusar</button></div>` : ''}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="hint">Nenhum pedido aqui.</td></tr>';
+}
+$('#ordersBody').onclick = async e => {
+  const b = e.target.closest('[data-ord]'); if (!b) return;
+  const tr = b.closest('tr'), id = tr.dataset.id;
+  try {
+    if (b.dataset.ord === 'approve') {
+      if (!confirm(`Confirma que recebeu ${brl(Number(tr.dataset.amount))} de ${tr.dataset.name} (pedido ${tr.dataset.code})?\n\n${tr.dataset.tokens} tokens serão liberados agora.`)) return;
+      await api(`/api/admin/shop/orders/${id}/approve`, { method: 'POST' });
+    } else if (b.dataset.ord === 'reject') {
+      if (!confirm(`Recusar o pedido ${tr.dataset.code}?`)) return;
+      await api(`/api/admin/shop/orders/${id}/reject`, { method: 'POST' });
+    } else {
+      const r = await api(`/api/admin/shop/orders/${id}/sync`, { method: 'POST' });
+      alert('Situação no Mercado Pago: ' + (ORDER_ST[r.status]?.[0] || r.status));
+    }
+    loadShop(); loadStats();
+  } catch (err) { alert(err.message); }
 };
 
 async function init() {

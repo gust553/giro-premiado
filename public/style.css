@@ -278,3 +278,40 @@ input[type=radio] { width: auto; flex: none; }
 .levels { table-layout: fixed; width: 100%; }
 .levels th { font-size: 11px; letter-spacing: 0; }
 .levels th:first-child, .levels td:first-child { width: 28%; }
+
+/* ================= loja ================= */
+.plus-btn { margin-left: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer; font-size: 18px; font-weight: 900; line-height: 1;
+  background: linear-gradient(180deg, #34d399, #059669); color: #fff; box-shadow: 0 0 12px rgba(52,211,153,.6); animation: pulsePlus 1.8s ease-in-out infinite; }
+.plus-btn:hover { transform: scale(1.1); }
+@keyframes pulsePlus { 50% { box-shadow: 0 0 0 6px rgba(52,211,153,0), 0 0 12px rgba(52,211,153,.6); } }
+.buy-cta { margin-top: 12px; }
+.shop-card { position: relative; width: 100%; max-width: 560px; max-height: calc(100vh - 32px); overflow-y: auto; animation: pop .35s ease-out; text-align: center; }
+.shop-close { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg2); color: var(--text); cursor: pointer; font-size: 15px; }
+.shop-title { margin: 4px 0 6px; }
+.shop-sub { margin: 0 0 16px; font-size: 14px; }
+.pkg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.pkg { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 22px 10px 14px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--line); background: linear-gradient(180deg, #2e1f5e, var(--bg2)); color: var(--text); font: inherit; transition: transform .15s, border-color .15s; }
+.pkg:hover { transform: translateY(-3px); border-color: var(--gold); }
+.pkg:disabled { opacity: .6; cursor: wait; }
+.pkg.hot { border: 2px solid var(--gold); background: linear-gradient(180deg, #4a3208, #241503); box-shadow: 0 0 24px rgba(251,191,36,.3); }
+.pkg-badge { position: absolute; top: -10px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 900; background: var(--gold); color: #2a1a00; white-space: nowrap; }
+.pkg-badge.soft { background: #6d28d9; color: #fff; }
+.pkg-coins { font-size: 28px; }
+.pkg-tokens { font-size: 34px; line-height: 1; color: var(--gold); }
+.pkg-unit { font-size: 13px; color: var(--muted); }
+.pkg-price { margin-top: 8px; font-size: 20px; font-weight: 900; }
+.pkg-each { color: var(--muted); font-size: 11px; }
+.shop-orders { margin-top: 16px; text-align: left; font-size: 14px; }
+.shop-orders summary { cursor: pointer; color: var(--muted); }
+.pay-amount { font-size: 15px; color: var(--muted); }
+.pay-amount b { font-size: 30px; color: var(--gold); }
+#shopPay label, #shopPay .steps { text-align: left; }
+.pay-status { min-height: 22px; margin: 12px 0 0; font-size: 14px; color: #d8d0f5; }
+.pay-ref { margin-top: 10px; }
+.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--gold); border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: halo .8s linear infinite; }
+#shopDone .big { font-size: 64px; }
+.mp-box { margin-top: 10px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; font-size: 14px; }
+.mp-box p { margin: 4px 0; }
+.mp-box code, .hint code { word-break: break-all; }
+#shopForm h4 { margin: 16px 0 8px; font-size: 14px; }

@@ -10,6 +10,8 @@ const { db, tx, getSetting, setSetting } = require('./db');
 const totp = require('./totp');
 const af = require('./antifraud');
 const aff = require('./affiliates');
+const shop = require('./shop');
+const mp = require('./mercadopago');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -227,7 +229,35 @@ app.get('/api/winners', (req, res) => {
 });
 
 // configuração pública usada pela página
-app.get('/api/config', (req, res) => res.json({ siteName: SITE_NAME, platformId: pidRequired() }));
+app.get('/api/config', (req, res) => res.json({ siteName: SITE_NAME, platformId: pidRequired(), shop: shop.getConfig().enabled }));
+
+// ---------- loja de tokens ----------
+const shopRoute = fn => async (req, res) => {
+  try { res.json(await fn(req, res)); }
+  catch (e) {
+    if (!e.status || e.status >= 500) console.error(e);
+    res.status(e.status && e.status < 500 ? e.status : 502).json({ error: e.status && e.status < 500 ? e.message : 'Não foi possível gerar o pagamento agora. Tente de novo em instantes.' });
+  }
+};
+app.get('/api/shop', requireUser, (req, res) => {
+  const cfg = shop.getConfig();
+  res.json({ enabled: cfg.enabled, method: cfg.method, packages: cfg.enabled ? shop.listPackages() : [], orders: shop.userOrders(req.user.id) });
+});
+app.post('/api/shop/orders', af.limit('order', 10, 3600_000), requireUser, shopRoute(req => shop.createOrder(req.user, Number(req.body?.package_id), req)));
+app.get('/api/shop/orders/:code', af.limit('order_poll', 120, 60_000), requireUser, shopRoute(req => shop.getUserOrder(req.user, req.params.code, req)));
+app.post('/api/shop/orders/:code/claim', requireUser, (req, res) => res.json({ ok: shop.claimOrder(req.user, req.params.code, req) }));
+app.post('/api/shop/orders/:code/cancel', requireUser, (req, res) => res.json({ ok: shop.cancelOrder(req.user, req.params.code) }));
+
+// aviso automático do Mercado Pago: confere a assinatura e reconsulta o pagamento na API
+app.post('/api/webhooks/mercadopago', af.limit('mp_webhook', 120, 60_000), async (req, res) => {
+  if (!mp.validSignature(req)) { af.logEvent('mp_webhook_invalid', { req }); return res.sendStatus(401); }
+  res.sendStatus(200);
+  const id = String(req.query['data.id'] || req.body?.data?.id || '');
+  const type = req.query.type || req.body?.type;
+  if (type !== 'payment' || !/^\d+$/.test(id)) return;
+  const order = db.prepare('SELECT * FROM orders WHERE mp_payment_id = ?').get(id);
+  if (order) shop.syncMercadoPago(order, req).catch(e => console.error('webhook MP:', e.message));
+});
 
 // nome de quem convidou (para mostrar no cadastro)
 app.get('/api/ref/:code', (req, res) => {
@@ -357,6 +387,7 @@ app.get('/api/admin/stats', (req, res) => {
     spins: db.prepare('SELECT COUNT(*) c FROM spins').get().c,
     toDeliver: db.prepare('SELECT COUNT(*) c FROM spins WHERE is_loss = 0 AND delivered = 0').get().c,
     reviews: db.prepare("SELECT COUNT(*) c FROM users WHERE ref_status = 'review'").get().c,
+    ordersReview: db.prepare("SELECT COUNT(*) c FROM orders WHERE status = 'claimed'").get().c,
     alerts: db.prepare(`SELECT COUNT(*) c FROM security_events WHERE created_at > datetime('now', '-1 day')
       AND type IN ('register_blocked','account_locked','admin_login_failed','admin_2fa_failed','duplicate_platform_id','rate_limited','referral_review')`).get().c,
   });
@@ -416,6 +447,29 @@ app.post('/api/admin/users/:id/tokens', (req, res) => {
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message, needsConfirm: !!e.needsConfirm });
   }
+});
+
+// loja
+app.get('/api/admin/shop', (req, res) => res.json({ config: shop.getConfig(), packages: shop.listPackages(true), stats: shop.adminStats() }));
+app.put('/api/admin/shop/config', (req, res) => {
+  const r = shop.setConfig(req.body || {});
+  if (r.error) return res.status(400).json(r);
+  res.json(r);
+});
+app.post('/api/admin/shop/packages', (req, res) => { const r = shop.savePackage(null, req.body || {}); res.status(r.error ? 400 : 200).json(r); });
+app.put('/api/admin/shop/packages/:id', (req, res) => { const r = shop.savePackage(Number(req.params.id), req.body || {}); res.status(r.error ? 400 : 200).json(r); });
+app.delete('/api/admin/shop/packages/:id', (req, res) => { shop.deletePackage(Number(req.params.id)); res.json({ ok: true }); });
+app.get('/api/admin/shop/orders', (req, res) => res.json(shop.adminOrders(String(req.query.filter || ''), String(req.query.q || '').trim())));
+app.post('/api/admin/shop/orders/:id/approve', (req, res) => {
+  try { res.json({ ok: true, credited: shop.markPaid(Number(req.params.id), 'aprovado pelo admin', req) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/shop/orders/:id/reject', (req, res) => res.json({ ok: shop.rejectOrder(Number(req.params.id), req) }));
+app.post('/api/admin/shop/orders/:id/sync', async (req, res) => {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id);
+  if (!o) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  try { const r = await shop.syncMercadoPago(o, req); res.json({ ok: true, status: r.status }); }
+  catch (e) { res.status(502).json({ error: e.message }); }
 });
 
 // afiliados

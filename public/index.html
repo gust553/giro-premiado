@@ -15,7 +15,7 @@
   <div class="row">
     <button class="icon-btn" id="muteBtn" title="Som">🔊</button>
     <div id="userBar" class="row hidden">
-      <div class="token-chip" title="Seus tokens"><span class="coin">🪙</span><b id="tokenChip">0</b></div>
+      <div class="token-chip" title="Seus tokens"><span class="coin">🪙</span><b id="tokenChip">0</b><button class="plus-btn hidden" id="buyBtn" title="Comprar tokens" aria-label="Comprar tokens">+</button></div>
       <button class="btn ghost sm" id="logoutBtn">Sair</button>
     </div>
   </div>
@@ -67,7 +67,7 @@
       <canvas id="wheel" width="1000" height="1000"></canvas>
       <button class="hub" id="hubBtn" aria-label="Girar">GIRAR</button>
     </div>
-    <button class="btn primary spin-btn" id="spinBtn"><span>🎰 GIRAR AGORA</span><small id="spinSub">usa 1 token</small></button>
+    <button class="btn primary spin-btn" id="spinBtn"><span id="spinLabel">🎰 GIRAR AGORA</span><small id="spinSub">usa 1 token</small></button>
     <div id="spinMsg" class="spin-msg"></div>
   </div>
 
@@ -76,6 +76,7 @@
       <div class="hint">Seus giros disponíveis</div>
       <div class="token-big"><span class="coin">🪙</span><b id="tokenCount">0</b></div>
       <div class="hint" id="tokenHint"></div>
+      <button class="btn primary block buy-cta hidden" id="buyBtn2">🛒 Comprar mais giros</button>
     </div>
     <div class="card side aff-card hidden" id="affCard">
       <h3>🤝 Convide e ganhe</h3>
@@ -101,7 +102,7 @@
       <details class="aff-invited"><summary>Seus convidados (<span id="invCount">0</span>)</summary><ul class="history" id="invList"></ul></details>
     </div>
     <div class="card side hidden" id="verifyBox">
-      <div class="notice">⏳ Sua conta está em análise. Assim que for aprovada, você poderá receber tokens.</div>
+      <div class="notice">⏳ Sua conta está em análise. Assim que for aprovada, você poderá receber tokens.<span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar giros.</span></div>
     </div>
     <div class="card side">
       <h3>🏆 Prêmios em jogo</h3>
@@ -116,6 +117,44 @@
 
 <!-- Resultado -->
 <div id="toast" class="toast hidden"></div>
+
+<!-- Loja de tokens -->
+<div id="shopModal" class="modal hidden">
+  <div class="card shop-card">
+    <button class="shop-close" id="shopClose" aria-label="Fechar">✕</button>
+
+    <div id="shopList">
+      <h2 class="shop-title">🛒 Comprar giros</h2>
+      <p class="hint shop-sub">Escolha um pacote e pague com Pix. Os giros caem na sua conta assim que o pagamento for confirmado.</p>
+      <div class="pkg-grid" id="pkgGrid"></div>
+      <details class="shop-orders" id="shopOrdersBox"><summary>Seus pedidos</summary><ul class="history" id="shopOrders"></ul></details>
+    </div>
+
+    <div id="shopPay" class="hidden">
+      <h2 class="shop-title">Pague com Pix</h2>
+      <div class="pay-amount"><b id="payAmount"></b><span id="payTokens"></span></div>
+      <div class="qr-box"><img id="payQr" alt="QR Code Pix"></div>
+      <ol class="hint steps">
+        <li>Abra o app do seu banco e escolha <b>Pix → Ler QR Code</b> ou <b>Pix Copia e Cola</b>.</li>
+        <li>Confira o valor e confirme o pagamento.</li>
+        <li id="payStep3"></li>
+      </ol>
+      <label>Pix Copia e Cola</label>
+      <div class="aff-link"><input id="payCode" readonly><button class="btn sm primary" id="payCopy">Copiar</button></div>
+      <div class="pay-status" id="payStatus"></div>
+      <button class="btn primary block hidden" id="payClaim">✅ Já paguei</button>
+      <button class="btn ghost block" id="payBack">Voltar aos pacotes</button>
+      <div class="hint pay-ref">Pedido <b id="payRef"></b></div>
+    </div>
+
+    <div id="shopDone" class="hidden">
+      <div class="big">🎉</div>
+      <h2 class="res-prize" id="doneTitle"></h2>
+      <p class="res-text">Pagamento confirmado! Seus giros já estão na conta.</p>
+      <button class="btn primary block" id="doneSpin">🎰 Girar agora</button>
+    </div>
+  </div>
+</div>
 
 <div id="resultModal" class="modal hidden">
   <div class="result-card" id="resultCard">

@@ -1,5 +1,6 @@
 const $ = s => document.querySelector(s);
 let me = null;
+let shopOn = false;
 let lastRedeem = null;
 
 const wheel = new Wheel($('#wheel'), {
@@ -196,8 +197,19 @@ function show() {
   $('#wheelWrap').classList.toggle('ready', can);
   $('#spinSub').textContent = me.tokens > 0 ? `usa 1 token · você tem ${me.tokens}` : 'sem tokens';
   $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro usa 1 token. Boa sorte! 🍀'
-    : 'Seus tokens acabaram. Participe das brincadeiras da plataforma para ganhar mais giros!';
-  if (!wheel.spinning) $('#spinMsg').textContent = me.tokens < 1 ? '🔒 Sem tokens no momento — aguarde o organizador liberar mais giros.' : '';
+    : shopOn ? 'Seus tokens acabaram. Compre mais e continue girando!' : 'Seus tokens acabaram. Participe das brincadeiras da plataforma para ganhar mais giros!';
+  if (!wheel.spinning) $('#spinMsg').textContent = '';
+  // loja: botão "+" ao lado do saldo, e o botão de girar vira "comprar" quando acabam os tokens
+  $('#buyBtn').classList.toggle('hidden', !shopOn);
+  $('#verifyShop').classList.toggle('hidden', !shopOn);
+  $('#buyBtn2').classList.toggle('hidden', !shopOn);
+  const buyMode = shopOn && me.tokens < 1 && !wheel.spinning;
+  $('#spinLabel').textContent = buyMode ? '🛒 COMPRAR GIROS' : '🎰 GIRAR AGORA';
+  if (buyMode) {
+    $('#spinBtn').disabled = false;
+    $('#spinBtn').classList.add('ready');
+    $('#spinSub').textContent = 'pague com Pix';
+  }
 }
 
 function renderPrizeChips(prizes) {
@@ -226,6 +238,7 @@ $('#history').addEventListener('click', e => {
 
 // ---------- giro ----------
 async function spin() {
+  if (me && me.tokens < 1 && shopOn && !wheel.spinning) return openShop();
   if (wheel.spinning || !me || me.tokens < 1) return;
   Sfx.init(); Sfx.start();
   $('#spinBtn').disabled = true; $('#hubBtn').disabled = true;
@@ -303,15 +316,122 @@ document.addEventListener('keydown', e => {
 // atualiza tokens e ganhadores periodicamente (quando o admin adiciona tokens)
 setInterval(() => {
   if (document.visibilityState !== 'visible' || wheel.spinning || !$('#resultModal').classList.contains('hidden')) return;
-  if (me) load();
+  if (me) { load(); loadConfig(); }
   loadWinners();
 }, 15000);
+
+// ---------- loja de tokens ----------
+const brl = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const ORDER_STATUS = { pending: '⏳ aguardando pagamento', claimed: '🔎 conferindo pagamento', paid: '✅ pago', rejected: '❌ não confirmado', canceled: 'cancelado', expired: 'expirado' };
+let shopData = null, currentOrder = null, pollTimer = null;
+
+function shopView(v) { ['shopList', 'shopPay', 'shopDone'].forEach(id => $('#' + id).classList.toggle('hidden', id !== v)); }
+
+async function openShop() {
+  Sfx.init();
+  try { shopData = await api('/api/shop'); } catch (err) { return toast(err.message); }
+  if (!shopData.enabled) { shopOn = false; show(); return toast('A loja está fechada no momento.'); }
+  const best = Math.min(...shopData.packages.map(p => p.price_cents / p.tokens));
+  $('#pkgGrid').innerHTML = shopData.packages.map(p => {
+    const each = p.price_cents / p.tokens;
+    return `<button class="pkg ${p.highlight ? 'hot' : ''}" data-id="${p.id}">
+      ${p.highlight ? '<span class="pkg-badge">🔥 MAIS VENDIDO</span>' : p.label ? `<span class="pkg-badge soft">${esc(p.label)}</span>` : ''}
+      <span class="pkg-coins">🪙</span>
+      <b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'giro' : 'giros'}</span>
+      <span class="pkg-price">${brl(p.price_cents)}</span>
+      <small class="pkg-each">${brl(each)} por giro${shopData.packages.length > 1 && each === best ? ' · melhor preço' : ''}</small>
+    </button>`;
+  }).join('') || '<p class="hint">Nenhum pacote disponível agora.</p>';
+  renderShopOrders();
+  shopView('shopList');
+  $('#shopModal').classList.remove('hidden');
+}
+
+function renderShopOrders() {
+  const list = shopData?.orders || [];
+  $('#shopOrdersBox').classList.toggle('hidden', !list.length);
+  // pedido em aberto aparece já de cara, para o jogador retomar o pagamento
+  $('#shopOrdersBox').open = list.some(o => ['pending', 'claimed'].includes(o.status));
+  $('#shopOrders').innerHTML = list.map(o => `<li><div><span>🪙 ${o.tokens} giros · ${brl(o.amount_cents)}</span>
+      <small>${fmtDate(o.created_at)} · ${ORDER_STATUS[o.status] || o.status}</small></div>
+      ${['pending', 'claimed'].includes(o.status) ? `<button class="btn sm primary" data-open="${o.code}">Ver Pix</button>` : ''}</li>`).join('');
+}
+
+function showOrder(o) {
+  currentOrder = o;
+  if (o.status === 'paid') return orderPaid(o);
+  shopView('shopPay');
+  $('#payAmount').textContent = brl(o.amount_cents);
+  $('#payTokens').textContent = ` · ${o.tokens} giros`;
+  if (o.qr) $('#payQr').src = o.qr;
+  $('#payCode').value = o.pix_code || '';
+  $('#payRef').textContent = o.code;
+  const manual = o.method === 'manual';
+  $('#payStep3').innerHTML = manual
+    ? 'Depois de pagar, toque em <b>Já paguei</b>. Seus giros são liberados assim que o pagamento for conferido.'
+    : 'Pronto! Os giros caem sozinhos em alguns segundos, pode deixar esta tela aberta.';
+  $('#payClaim').classList.toggle('hidden', !(manual && o.status === 'pending'));
+  const msg = { pending: manual ? '' : '<span class="spinner"></span> Aguardando pagamento...',
+    claimed: '<span class="spinner"></span> Recebemos seu aviso! Estamos conferindo o pagamento.',
+    expired: '⌛ Este Pix expirou. Volte e gere um novo.', rejected: '❌ Pagamento não confirmado. Se você pagou, fale com o suporte.', canceled: 'Pedido cancelado.' };
+  $('#payStatus').innerHTML = msg[o.status] || '';
+  startPolling();
+}
+
+function startPolling() {
+  clearInterval(pollTimer);
+  if (!currentOrder || !['pending', 'claimed'].includes(currentOrder.status)) return;
+  const every = currentOrder.method === 'mercadopago' ? 4000 : 10000;
+  pollTimer = setInterval(async () => {
+    if ($('#shopModal').classList.contains('hidden') || document.visibilityState !== 'visible') return;
+    try {
+      const o = await api('/api/shop/orders/' + currentOrder.code);
+      if (o.status !== currentOrder.status) showOrder(o);
+    } catch {}
+  }, every);
+}
+
+function orderPaid(o) {
+  clearInterval(pollTimer);
+  shopView('shopDone');
+  $('#doneTitle').textContent = `+${o.tokens} giros!`;
+  Sfx.win(); confetti();
+  load();
+}
+
+$('#pkgGrid').onclick = async e => {
+  const btn = e.target.closest('.pkg'); if (!btn) return;
+  btn.disabled = true;
+  try { showOrder(await api('/api/shop/orders', { method: 'POST', body: { package_id: Number(btn.dataset.id) } })); }
+  catch (err) { toast(err.message); }
+  btn.disabled = false;
+};
+$('#shopOrders').onclick = async e => {
+  const b = e.target.closest('[data-open]'); if (!b) return;
+  try { showOrder(await api('/api/shop/orders/' + b.dataset.open)); } catch (err) { toast(err.message); }
+};
+$('#payCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('#payCode').value); } catch { $('#payCode').select(); document.execCommand('copy'); }
+  $('#payCopy').textContent = 'Copiado!'; setTimeout(() => $('#payCopy').textContent = 'Copiar', 1500);
+};
+$('#payClaim').onclick = async () => {
+  await api(`/api/shop/orders/${currentOrder.code}/claim`, { method: 'POST' }).catch(() => {});
+  showOrder({ ...currentOrder, status: 'claimed' });
+};
+$('#payBack').onclick = () => { clearInterval(pollTimer); openShop(); };
+function closeShop() { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); load(); }
+$('#shopClose').onclick = closeShop;
+$('#doneSpin').onclick = async () => { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); await load(); spin(); };
+$('#buyBtn').onclick = openShop;
+$('#buyBtn2').onclick = openShop;
 
 // mostra o campo "ID da plataforma" só quando ativado no admin
 async function loadConfig() {
   try {
     const c = await api('/api/config');
     $('#pidField').classList.toggle('hidden', !c.platformId);
+    shopOn = !!c.shop;
+    if (me) show();
     $('#registerForm').platform_id.required = c.platformId;
   } catch {}
 }

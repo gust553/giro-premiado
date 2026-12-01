@@ -52,6 +52,7 @@
     <button data-tab="users" class="active">Usuários & Tokens</button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
+    <button data-tab="shop">💰 Loja <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="redeem">Resgate do prêmio</button>
     <button data-tab="signup">⚙️ Configurações</button>
     <button data-tab="aff">🤝 Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>
@@ -128,6 +129,75 @@
     <div id="redeemMsg" class="msg"></div>
     <div id="redeemPreview" class="redeem-preview hidden"></div>
   </section>
+  <!-- Loja -->
+  <section data-panel="shop" class="hidden">
+    <div class="stats" id="shopStats"></div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">🧾 Pedidos</h3>
+        <div class="row">
+          <select id="orderFilter" style="width:auto">
+            <option value="review">Para conferir</option>
+            <option value="open">Em aberto</option>
+            <option value="paid">Pagos</option>
+            <option value="">Todos</option>
+          </select>
+          <input id="orderSearch" placeholder="Código, nome ou e-mail" style="width:220px">
+        </div>
+      </div>
+      <p class="hint">No <b>Pix manual</b>, confira no app do banco se o Pix com o <b>valor exato</b> caiu, de preferência pelo identificador (é o código do pedido, ex.: GP7KQ2M9XA). Só então clique em <b>Aprovar</b>.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Pedido</th><th>Jogador</th><th>Pacote</th><th>Valor</th><th>Situação</th><th></th></tr></thead>
+        <tbody id="ordersBody"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">📦 Pacotes de tokens</h3>
+      <form id="pkgForm" class="grid-form">
+        <input type="hidden" name="id">
+        <div><label>Quantidade de tokens</label><input name="tokens" type="number" min="1" required placeholder="10"></div>
+        <div><label>Preço (R$)</label><input name="price" inputmode="decimal" required placeholder="5,00"></div>
+        <div><label>Etiqueta (opcional)</label><input name="label" maxlength="30" placeholder="Ex.: Promoção"></div>
+        <div><label><input type="checkbox" name="highlight"> 🔥 Mais vendido</label>
+             <label><input type="checkbox" name="active" checked> Ativo na loja</label></div>
+        <div class="row"><button class="btn primary">Salvar pacote</button><button type="button" class="btn ghost" id="pkgCancel">Cancelar</button></div>
+      </form>
+      <div id="pkgMsg" class="msg"></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Pacote</th><th>Preço</th><th>Preço por token</th><th>Status</th><th></th></tr></thead>
+        <tbody id="pkgBody"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">⚙️ Configuração da loja</h3>
+      <form id="shopForm">
+        <label class="check"><input type="checkbox" name="enabled"> <b>Loja ligada</b> (mostra o botão "+" ao lado do saldo)</label>
+        <h4>Forma de pagamento</h4>
+        <div class="mode-pick">
+          <label class="mode-opt"><input type="radio" name="method" value="manual"><span><b>Pix manual</b><small>O jogador paga para a sua chave Pix e você aprova o pedido aqui. Sem taxas.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="method" value="mercadopago"><span><b>Pix automático (Mercado Pago)</b><small>O pagamento é confirmado sozinho e os tokens caem em segundos. O Mercado Pago cobra taxa por venda.</small></span></label>
+        </div>
+        <div id="manualCfg" class="grid-form" style="margin-top:6px">
+          <div><label>Tipo da chave Pix</label>
+            <select name="pixKeyType">
+              <option value="">Escolha…</option><option value="cpf">CPF</option><option value="cnpj">CNPJ</option>
+              <option value="phone">Telefone</option><option value="email">E-mail</option><option value="random">Chave aleatória</option>
+            </select></div>
+          <div><label>Chave Pix</label><input name="pixKey" autocomplete="off"></div>
+          <div><label>Nome de quem recebe</label><input name="pixName" maxlength="25" placeholder="Como aparece no banco"></div>
+          <div><label>Cidade</label><input name="pixCity" maxlength="15" placeholder="Ex.: Sao Paulo"></div>
+        </div>
+        <div id="mpCfg" class="mp-box"></div>
+        <label class="check"><input type="checkbox" name="affiliateOnPurchase"> Compras também geram comissão para afiliados (modo % por níveis)</label>
+        <button class="btn primary" style="margin-top:14px">Salvar</button>
+        <span id="shopMsg" class="msg"></span>
+      </form>
+    </div>
+  </section>
+
   <!-- Cadastro -->
   <section data-panel="signup" class="card hidden" style="max-width:640px">
     <h3 style="margin-top:0">Cadastro</h3>
