@@ -389,6 +389,7 @@ app.get('/api/admin/stats', (req, res) => {
     toDeliver: db.prepare('SELECT COUNT(*) c FROM spins WHERE is_loss = 0 AND delivered = 0').get().c,
     reviews: db.prepare("SELECT COUNT(*) c FROM users WHERE ref_status = 'review'").get().c,
     ordersReview: db.prepare("SELECT COUNT(*) c FROM orders WHERE status = 'claimed'").get().c,
+    shopEnabled: shop.getConfig().enabled,
     alerts: db.prepare(`SELECT COUNT(*) c FROM security_events WHERE created_at > datetime('now', '-1 day')
       AND type IN ('register_blocked','account_locked','admin_login_failed','admin_2fa_failed','duplicate_platform_id','rate_limited','referral_review')`).get().c,
   });

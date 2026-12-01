@@ -508,3 +508,19 @@ label.check { display: flex; gap: 10px; align-items: center; color: var(--text);
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 .msg:empty { margin: 0; min-height: 0; }
+
+/* saldo clicável */
+button.balance { font: inherit; color: var(--text); cursor: pointer; transition: border-color .15s, background .15s; }
+button.balance:not(.shop-on) { padding-right: 12px; }
+button.balance.shop-on:hover { border-color: rgba(242,196,109,.55); background: linear-gradient(180deg, rgba(242,196,109,.16), rgba(242,196,109,.05)); }
+button.balance.shop-on:hover .balance-plus { transform: scale(1.07); }
+
+/* roleta da tela de entrada: ponteiro e centro (só visual) */
+.mini-wheel .pointer { width: 11%; top: -4.2%; }
+.mini-wheel .hub { width: 21%; cursor: default; pointer-events: none; animation: hubPulse 2.4s ease-in-out infinite; }
+
+/* aviso de configuração no admin */
+.setup-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; padding: 16px 18px;
+  border-radius: 16px; border: 1px solid rgba(242,196,109,.35); background: linear-gradient(90deg, rgba(242,196,109,.12), rgba(139,108,255,.08)); }
+.setup-banner b { display: block; font-family: var(--display); font-size: 15px; }
+.setup-banner span { color: var(--muted); font-size: 14px; }

@@ -74,6 +74,7 @@ async function loadStats() {
   $('#alertBadge').textContent = s.alerts;
   $('#alertBadge').classList.toggle('hidden', !s.alerts);
   paintReviewBadge(s.reviews);
+  $('#shopBanner').classList.toggle('hidden', !!s.shopEnabled);
   $('#ordersBadge').textContent = s.ordersReview;
   $('#ordersBadge').classList.toggle('hidden', !s.ordersReview);
 }
@@ -457,7 +458,7 @@ $('#shopForm').onsubmit = async e => {
   try {
     await api('/api/admin/shop/config', { method: 'PUT', body });
     $('#shopMsg').className = 'msg ok'; $('#shopMsg').textContent = '  Salvo!';
-    loadShop();
+    loadShop(); loadStats();
   } catch (err) { $('#shopMsg').className = 'msg err'; $('#shopMsg').textContent = '  ' + err.message; }
 };
 
@@ -546,6 +547,8 @@ $('#ordersBody').onclick = async e => {
     loadShop(); loadStats();
   } catch (err) { alert(err.message); }
 };
+
+$('#shopBannerBtn').onclick = () => document.querySelector('[data-tab=shop]').click();
 
 async function init() {
   try { await loadUsers(); showPanel(); } catch { showLogin(); }

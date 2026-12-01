@@ -47,13 +47,17 @@
 </section>
 
 <main id="panel" class="wrap hidden">
+  <div class="setup-banner hidden" id="shopBanner">
+    <div><b>A loja de giros está desligada.</b><span>Os jogadores ainda não conseguem comprar giros. Crie os pacotes, informe sua chave Pix e ligue a loja.</span></div>
+    <button class="btn primary" id="shopBannerBtn">Configurar loja</button>
+  </div>
   <div class="stats" id="stats"></div>
 
   <div class="admin-tabs">
     <button data-tab="users" class="active">Usuários & Tokens</button>
+    <button data-tab="shop">Loja de giros <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
-    <button data-tab="shop">Loja <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="redeem">Resgate do prêmio</button>
     <button data-tab="signup">Configurações</button>
     <button data-tab="aff">Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>

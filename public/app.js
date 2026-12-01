@@ -205,6 +205,7 @@ function show() {
   if (!wheel.spinning) $('#spinMsg').textContent = '';
   // loja: botão "+" ao lado do saldo, e o botão de girar vira "comprar" quando acabam os tokens
   $('#buyBtn').classList.toggle('hidden', !shopOn);
+  $('#balanceBtn').classList.toggle('shop-on', shopOn);
   $('#verifyShop').classList.toggle('hidden', !shopOn);
   $('#buyBtn2').classList.toggle('hidden', !shopOn);
   const buyMode = shopOn && me.tokens < 1 && !wheel.spinning;
@@ -466,7 +467,8 @@ $('#payBack').onclick = () => { clearInterval(pollTimer); openShop(); };
 function closeShop() { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); load(); }
 $('#shopClose').onclick = closeShop;
 $('#doneSpin').onclick = async () => { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); await load(); spin(); };
-$('#buyBtn').onclick = openShop;
+// clicar no saldo abre a loja
+$('#balanceBtn').onclick = () => shopOn ? openShop() : toast('A compra de giros ainda não está disponível.', 'info');
 $('#buyBtn2').onclick = openShop;
 
 // mostra o campo "ID da plataforma" só quando ativado no admin
