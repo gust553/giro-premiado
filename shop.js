@@ -38,6 +38,8 @@ CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_mp ON orders(mp_payment_id);
 `);
+if (!db.prepare('PRAGMA table_info(packages)').all().some(c => c.name === 'auto_price'))
+  db.exec('ALTER TABLE packages ADD COLUMN auto_price INTEGER NOT NULL DEFAULT 0'); // 1 = preço = tokens × valor do token
 
 const OPEN = ['pending', 'claimed'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -52,6 +54,10 @@ function getConfig() {
     pixName: getSetting('pix_name', ''),
     pixCity: getSetting('pix_city', ''),
     affiliateOnPurchase: getSetting('aff_on_purchase', '1') === '1',
+    tokenPriceCents: Number(getSetting('token_price_cents', '0')),   // valor de cada token
+    customEnabled: getSetting('custom_enabled', '0') === '1',         // compra de quantidade livre
+    customMin: Number(getSetting('custom_min', '5')),
+    customMax: Number(getSetting('custom_max', '500')),
     mpConfigured: mp.configured(),
     mpWebhookSecret: !!process.env.MP_WEBHOOK_SECRET,
     publicUrl: process.env.PUBLIC_URL || '',
@@ -59,7 +65,9 @@ function getConfig() {
 }
 
 function setConfig(b) {
-  const method = b.method === 'mercadopago' ? 'mercadopago' : 'manual';
+  const cur = getConfig(); // o que não vier no pedido continua como está
+  b = { ...b, enabled: b.enabled ?? cur.enabled, affiliateOnPurchase: b.affiliateOnPurchase ?? cur.affiliateOnPurchase };
+  const method = b.method === undefined ? cur.method : b.method === 'mercadopago' ? 'mercadopago' : 'manual';
   let key = getSetting('pix_key', ''), type = getSetting('pix_key_type', '');
   if (b.pixKey !== undefined || b.pixKeyType !== undefined) {
     type = String(b.pixKeyType || '');
@@ -69,14 +77,27 @@ function setConfig(b) {
       key = r.key;
     } else key = '';
   }
+  // valor do token e compra de quantidade livre
+  const tokenPrice = b.tokenPrice !== undefined ? (String(b.tokenPrice).trim() === '' ? 0 : parsePrice(b.tokenPrice)) : cur.tokenPriceCents;
+  if (!Number.isInteger(tokenPrice) || tokenPrice < 0 || tokenPrice > 100_000_00) return { error: 'Valor do token inválido.' };
+  const customEnabled = b.customEnabled !== undefined ? !!b.customEnabled : cur.customEnabled;
+  const customMin = b.customMin !== undefined ? parseInt(b.customMin, 10) : cur.customMin;
+  const customMax = b.customMax !== undefined ? parseInt(b.customMax, 10) : cur.customMax;
+  if (!Number.isInteger(customMin) || !Number.isInteger(customMax) || customMin < 1 || customMax < customMin || customMax > 100000)
+    return { error: 'Quantidade mínima/máxima inválida.' };
+  if (customEnabled && !tokenPrice) return { error: 'Defina o valor do token para liberar a compra de quantidade livre.' };
+  if (customEnabled && tokenPrice * customMin < 100) return { error: 'Na compra livre, o pedido mínimo (valor do token × quantidade mínima) precisa dar pelo menos R$ 1,00.' };
+  if (!tokenPrice && db.prepare('SELECT 1 FROM packages WHERE auto_price = 1 AND active = 1').get())
+    return { error: 'Há pacotes com preço automático: eles precisam de um valor de token.' };
+
   const name = String(b.pixName ?? getSetting('pix_name', '')).trim().slice(0, 25);
   const city = String(b.pixCity ?? getSetting('pix_city', '')).trim().slice(0, 15);
   if (b.enabled && method === 'manual' && (!key || !name || !city))
     return { error: 'Para ligar a loja com Pix manual, preencha a chave Pix, o nome e a cidade de quem recebe.' };
   if (b.enabled && method === 'mercadopago' && !mp.configured())
     return { error: 'O Mercado Pago ainda não está configurado no servidor (falta MP_ACCESS_TOKEN). Veja as instruções nesta aba.' };
-  if (b.enabled && !db.prepare('SELECT 1 FROM packages WHERE active = 1').get())
-    return { error: 'Cadastre pelo menos um pacote ativo antes de ligar a loja.' };
+  if (b.enabled && !db.prepare('SELECT 1 FROM packages WHERE active = 1').get() && !customEnabled)
+    return { error: 'Cadastre pelo menos um pacote ativo (ou libere a compra de quantidade livre) antes de ligar a loja.' };
   setSetting('shop_enabled', b.enabled ? '1' : '0');
   setSetting('shop_method', method);
   setSetting('pix_key_type', type);
@@ -84,6 +105,10 @@ function setConfig(b) {
   setSetting('pix_name', name);
   setSetting('pix_city', city);
   setSetting('aff_on_purchase', b.affiliateOnPurchase === false ? '0' : '1');
+  setSetting('token_price_cents', String(tokenPrice));
+  setSetting('custom_enabled', customEnabled ? '1' : '0');
+  setSetting('custom_min', String(customMin));
+  setSetting('custom_max', String(customMax));
   return getConfig();
 }
 
@@ -94,23 +119,32 @@ function parsePrice(v) {
 }
 function validPackage(b) {
   const tokens = parseInt(b.tokens, 10);
-  const price = parsePrice(b.price);
   if (!Number.isInteger(tokens) || tokens < 1 || tokens > 100000) return { error: 'Quantidade de tokens inválida.' };
-  if (!Number.isInteger(price) || price < 100 || price > 1_000_000_00) return { error: 'Preço inválido (mínimo R$ 1,00).' };
-  return { tokens, price_cents: price, label: String(b.label || '').trim().slice(0, 30) || null, highlight: b.highlight ? 1 : 0, active: b.active === false ? 0 : 1 };
+  const auto = String(b.price ?? '').trim() === '';   // preço em branco = automático
+  const unit = getConfig().tokenPriceCents;
+  if (auto && !unit) return { error: 'Para usar preço automático, defina primeiro o valor do token (em Configuração da loja).' };
+  const price = auto ? tokens * unit : parsePrice(b.price);
+  if (!Number.isInteger(price) || price < 100 || price > 1_000_000_00) return { error: 'Preço inválido (o pacote precisa custar pelo menos R$ 1,00).' };
+  return { tokens, price_cents: price, auto_price: auto ? 1 : 0, label: String(b.label || '').trim().slice(0, 30) || null, highlight: b.highlight ? 1 : 0, active: b.active === false ? 0 : 1 };
 }
-const listPackages = (all = false) =>
-  db.prepare(`SELECT id, tokens, price_cents, label, highlight, active FROM packages ${all ? '' : 'WHERE active = 1'} ORDER BY price_cents`).all();
+// preço efetivo: pacotes automáticos acompanham o valor atual do token
+function listPackages(all = false) {
+  const unit = getConfig().tokenPriceCents;
+  return db.prepare(`SELECT id, tokens, price_cents, auto_price, label, highlight, active FROM packages ${all ? '' : 'WHERE active = 1'}`).all()
+    .map(p => ({ ...p, price_cents: p.auto_price && unit ? p.tokens * unit : p.price_cents,
+                 full_cents: unit ? p.tokens * unit : null }))   // quanto custaria pelo valor normal do token
+    .sort((a, b) => a.price_cents - b.price_cents);
+}
 
 function savePackage(id, b) {
   const p = validPackage(b);
   if (p.error) return p;
   if (id) {
-    const r = db.prepare('UPDATE packages SET tokens=?, price_cents=?, label=?, highlight=?, active=? WHERE id=?')
-      .run(p.tokens, p.price_cents, p.label, p.highlight, p.active, id);
+    const r = db.prepare('UPDATE packages SET tokens=?, price_cents=?, auto_price=?, label=?, highlight=?, active=? WHERE id=?')
+      .run(p.tokens, p.price_cents, p.auto_price, p.label, p.highlight, p.active, id);
     if (!r.changes) return { error: 'Pacote não encontrado.' };
-  } else db.prepare('INSERT INTO packages (tokens, price_cents, label, highlight, active) VALUES (?, ?, ?, ?, ?)')
-    .run(p.tokens, p.price_cents, p.label, p.highlight, p.active);
+  } else db.prepare('INSERT INTO packages (tokens, price_cents, auto_price, label, highlight, active) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(p.tokens, p.price_cents, p.auto_price, p.label, p.highlight, p.active);
   return { ok: true };
 }
 function deletePackage(id) {
@@ -154,11 +188,21 @@ function markPaid(orderId, how, req) {
   });
 }
 
-async function createOrder(user, packageId, req) {
+async function createOrder(user, { packageId, quantity }, req) {
   const cfg = getConfig();
   if (!cfg.enabled) throw fail(400, 'A loja está fechada no momento.');
-  const pkg = db.prepare('SELECT * FROM packages WHERE id = ? AND active = 1').get(packageId);
-  if (!pkg) throw fail(404, 'Pacote indisponível.');
+  let pkg;
+  if (quantity !== undefined && quantity !== null) {
+    // compra de quantidade livre: preço = quantidade × valor do token (sempre calculado aqui no servidor)
+    const qty = parseInt(quantity, 10);
+    if (!cfg.customEnabled || !cfg.tokenPriceCents) throw fail(400, 'Compra de quantidade livre indisponível.');
+    if (!Number.isInteger(qty) || qty < cfg.customMin || qty > cfg.customMax)
+      throw fail(400, `Escolha entre ${cfg.customMin} e ${cfg.customMax} giros.`);
+    pkg = { id: null, tokens: qty, price_cents: qty * cfg.tokenPriceCents };
+  } else {
+    pkg = listPackages().find(p => p.id === Number(packageId));
+    if (!pkg) throw fail(404, 'Pacote indisponível.');
+  }
   // antifraude: no máximo 3 pedidos em aberto por conta
   const open = db.prepare(`SELECT COUNT(*) c FROM orders WHERE user_id = ? AND status IN ('pending','claimed')`).get(user.id).c;
   if (open >= 3) throw fail(429, 'Você já tem pedidos em aberto. Pague ou cancele um deles antes de fazer outro.');

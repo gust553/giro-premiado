@@ -411,12 +411,17 @@ async function loadShop() {
   packages = d.packages;
   $('#pkgBody').innerHTML = packages.map(p => `<tr data-id="${p.id}">
       <td>🪙 <b>${p.tokens}</b> tokens ${p.highlight ? '<span class="badge wait">🔥 mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
-      <td><b>${brl(p.price_cents)}</b></td><td>${brl(p.price_cents / p.tokens)}</td>
+      <td><b>${brl(p.price_cents)}</b>${p.auto_price ? ' <span class="badge wait">automático</span>' : ''}</td><td>${brl(p.price_cents / p.tokens)}</td>
+      <td>${p.full_cents > p.price_cents ? `<span class="badge ok">${Math.round((1 - p.price_cents / p.full_cents) * 100)}% off</span>` : p.full_cents && p.full_cents < p.price_cents ? '<span class="badge bad">acima do valor</span>' : '—'}</td>
       <td>${p.active ? '<span class="badge ok">Na loja</span>' : '<span class="badge bad">Inativo</span>'}</td>
       <td><div class="row"><button class="btn sm" data-pkg="edit">Editar</button><button class="btn sm danger" data-pkg="del">Excluir</button></div></td>
-    </tr>`).join('') || '<tr><td colspan="5" class="hint">Nenhum pacote. Crie o primeiro acima (ex.: 10 tokens por R$ 5,00).</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="6" class="hint">Nenhum pacote. Crie o primeiro acima (ex.: 10 tokens por R$ 5,00).</td></tr>';
 
   const c = d.config, f = $('#shopForm');
+  const t = $('#tokenForm');
+  t.tokenPrice.value = c.tokenPriceCents ? (c.tokenPriceCents / 100).toFixed(2).replace('.', ',') : '';
+  t.customEnabled.checked = c.customEnabled; t.customMin.value = c.customMin; t.customMax.value = c.customMax;
+  paintTokenExample();
   f.enabled.checked = c.enabled;
   f.querySelector(`[name=method][value=${c.method}]`).checked = true;
   f.pixKeyType.value = c.pixKeyType; f.pixKey.value = c.pixKey; f.pixName.value = c.pixName; f.pixCity.value = c.pixCity;
@@ -474,11 +479,33 @@ $('#pkgBody').onclick = async e => {
   if (b.dataset.pkg === 'edit') {
     const f = $('#pkgForm');
     f.id.value = p.id; f.tokens.value = p.tokens; f.price.value = (p.price_cents / 100).toFixed(2).replace('.', ',');
+    f.price.value = p.auto_price ? '' : f.price.value;
     f.label.value = p.label || ''; f.highlight.checked = !!p.highlight; f.active.checked = !!p.active;
     f.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } else if (confirm(`Excluir o pacote de ${p.tokens} tokens?`)) {
     await api(`/api/admin/shop/packages/${p.id}`, { method: 'DELETE' }); loadShop();
   }
+};
+
+// valor do token
+function priceToCents(v) { const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) : 0; }
+function paintTokenExample() {
+  const t = $('#tokenForm'), unit = priceToCents(t.tokenPrice.value);
+  $('#tokenExample').innerHTML = unit
+    ? `Com 1 token = <b>${brl(unit)}</b>: 10 tokens = ${brl(unit * 10)} · 50 tokens = ${brl(unit * 50)} · 100 tokens = ${brl(unit * 100)}.` +
+      (t.customEnabled.checked ? ` Na compra livre, o jogador paga de ${brl(unit * (+t.customMin.value || 0))} a ${brl(unit * (+t.customMax.value || 0))}.` : '')
+    : 'Defina o valor para usar preço automático nos pacotes e liberar a compra de quantidade livre.';
+}
+$('#tokenForm').addEventListener('input', paintTokenExample);
+$('#tokenForm').onsubmit = async e => {
+  e.preventDefault();
+  const t = e.target;
+  try {
+    await api('/api/admin/shop/config', { method: 'PUT', body: { tokenPrice: t.tokenPrice.value, customEnabled: t.customEnabled.checked,
+      customMin: t.customMin.value, customMax: t.customMax.value } });
+    $('#tokenMsg').className = 'msg ok'; $('#tokenMsg').textContent = '  Salvo! Os pacotes automáticos já usam o novo valor.';
+    loadShop();
+  } catch (err) { $('#tokenMsg').className = 'msg err'; $('#tokenMsg').textContent = '  ' + err.message; }
 };
 
 let orderTimer;

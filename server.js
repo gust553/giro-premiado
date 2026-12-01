@@ -241,9 +241,10 @@ const shopRoute = fn => async (req, res) => {
 };
 app.get('/api/shop', requireUser, (req, res) => {
   const cfg = shop.getConfig();
-  res.json({ enabled: cfg.enabled, method: cfg.method, packages: cfg.enabled ? shop.listPackages() : [], orders: shop.userOrders(req.user.id) });
+  res.json({ enabled: cfg.enabled, method: cfg.method, packages: cfg.enabled ? shop.listPackages() : [], orders: shop.userOrders(req.user.id),
+    tokenPriceCents: cfg.tokenPriceCents, custom: cfg.enabled && cfg.customEnabled && cfg.tokenPriceCents ? { min: cfg.customMin, max: cfg.customMax } : null });
 });
-app.post('/api/shop/orders', af.limit('order', 10, 3600_000), requireUser, shopRoute(req => shop.createOrder(req.user, Number(req.body?.package_id), req)));
+app.post('/api/shop/orders', af.limit('order', 10, 3600_000), requireUser, shopRoute(req => shop.createOrder(req.user, { packageId: req.body?.package_id, quantity: req.body?.quantity }, req)));
 app.get('/api/shop/orders/:code', af.limit('order_poll', 120, 60_000), requireUser, shopRoute(req => shop.getUserOrder(req.user, req.params.code, req)));
 app.post('/api/shop/orders/:code/claim', requireUser, (req, res) => res.json({ ok: shop.claimOrder(req.user, req.params.code, req) }));
 app.post('/api/shop/orders/:code/cancel', requireUser, (req, res) => res.json({ ok: shop.cancelOrder(req.user, req.params.code) }));

@@ -48,6 +48,12 @@ Quando alguém ganha, aparece confete, som de vitória e o botão de resgate. O 
 
 Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do saldo, e o botão de girar vira **🛒 Comprar giros** quando os tokens acabam. Você cria os **pacotes** (quantidade de tokens + preço, com etiqueta opcional e destaque "🔥 mais vendido").
 
+**Valor do token** (cartão **💲 Valor do token** na aba Loja)
+- Defina quanto custa 1 token (ex.: R$ 0,50).
+- Pacote com preço **em branco** custa automaticamente *tokens × valor do token* e acompanha qualquer mudança no valor.
+- Pacote com preço **menor** que o valor normal mostra o preço riscado e "economize X%" na loja.
+- Opcional: libere a **compra de quantidade livre** (o jogador escolhe quantos tokens quer, entre um mínimo e um máximo que você define). O preço é sempre calculado no servidor.
+
 **Pix manual (sem taxas)**
 1. Em **Configuração da loja**, escolha *Pix manual* e preencha tipo e chave Pix, nome e cidade de quem recebe.
 2. O jogador escolhe o pacote e recebe um QR Code / Pix Copia e Cola com o **valor exato** e o **código do pedido** como identificador (ex.: `GP7KQ2M9XA`).

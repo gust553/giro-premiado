@@ -331,6 +331,7 @@ async function openShop() {
   Sfx.init();
   try { shopData = await api('/api/shop'); } catch (err) { return toast(err.message); }
   if (!shopData.enabled) { shopOn = false; show(); return toast('A loja está fechada no momento.'); }
+  const unit = shopData.tokenPriceCents;
   const best = Math.min(...shopData.packages.map(p => p.price_cents / p.tokens));
   $('#pkgGrid').innerHTML = shopData.packages.map(p => {
     const each = p.price_cents / p.tokens;
@@ -339,9 +340,21 @@ async function openShop() {
       <span class="pkg-coins">🪙</span>
       <b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'giro' : 'giros'}</span>
       <span class="pkg-price">${brl(p.price_cents)}</span>
+      ${p.full_cents > p.price_cents ? `<small class="pkg-old">${brl(p.full_cents)}</small>` : ''}
       <small class="pkg-each">${brl(each)} por giro${shopData.packages.length > 1 && each === best ? ' · melhor preço' : ''}</small>
+      ${p.full_cents > p.price_cents ? `<span class="pkg-save">economize ${Math.round((1 - p.price_cents / p.full_cents) * 100)}%</span>` : ''}
     </button>`;
   }).join('') || '<p class="hint">Nenhum pacote disponível agora.</p>';
+  // compra de quantidade livre, pelo valor do token
+  const c = shopData.custom;
+  $('#customBuy').classList.toggle('hidden', !c);
+  if (c) {
+    $('#unitPrice').textContent = `1 giro = ${brl(unit)}`;
+    $('#customRange').textContent = `De ${c.min} a ${c.max} giros.`;
+    const q = $('#customQty'); q.min = c.min; q.max = c.max;
+    if (!q.value) q.value = c.min;
+    paintCustom();
+  }
   renderShopOrders();
   shopView('shopList');
   $('#shopModal').classList.remove('hidden');
@@ -406,6 +419,30 @@ $('#pkgGrid').onclick = async e => {
   catch (err) { toast(err.message); }
   btn.disabled = false;
 };
+function customQty() {
+  const c = shopData?.custom, n = parseInt($('#customQty').value, 10);
+  return c && Number.isInteger(n) ? Math.min(c.max, Math.max(c.min, n)) : null;
+}
+function paintCustom() {
+  const n = parseInt($('#customQty').value, 10), c = shopData.custom;
+  const ok = Number.isInteger(n) && n >= c.min && n <= c.max;
+  $('#customTotal').textContent = ok ? brl(n * shopData.tokenPriceCents) : '';
+  $('#customGo').disabled = !ok;
+}
+$('#customQty').oninput = paintCustom;
+$('#customQty').onblur = () => { const n = customQty(); if (n) $('#customQty').value = n; paintCustom(); };
+document.querySelectorAll('.qty-btn').forEach(b => b.onclick = () => {
+  const n = (parseInt($('#customQty').value, 10) || 0) + Number(b.dataset.step) * (shopData.custom.max >= 50 ? 5 : 1);
+  $('#customQty').value = Math.min(shopData.custom.max, Math.max(shopData.custom.min, n)); paintCustom();
+});
+$('#customGo').onclick = async () => {
+  const n = customQty(); if (!n) return;
+  $('#customGo').disabled = true;
+  try { showOrder(await api('/api/shop/orders', { method: 'POST', body: { quantity: n } })); }
+  catch (err) { toast(err.message); }
+  $('#customGo').disabled = false;
+};
+
 $('#shopOrders').onclick = async e => {
   const b = e.target.closest('[data-open]'); if (!b) return;
   try { showOrder(await api('/api/shop/orders/' + b.dataset.open)); } catch (err) { toast(err.message); }

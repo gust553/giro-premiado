@@ -127,6 +127,16 @@
       <h2 class="shop-title">🛒 Comprar giros</h2>
       <p class="hint shop-sub">Escolha um pacote e pague com Pix. Os giros caem na sua conta assim que o pagamento for confirmado.</p>
       <div class="pkg-grid" id="pkgGrid"></div>
+      <div class="custom-buy hidden" id="customBuy">
+        <div class="custom-head"><b>Outra quantidade</b><span class="hint" id="unitPrice"></span></div>
+        <div class="custom-row">
+          <button type="button" class="qty-btn" data-step="-1" aria-label="Menos">−</button>
+          <input id="customQty" type="number" inputmode="numeric" aria-label="Quantidade de giros">
+          <button type="button" class="qty-btn" data-step="1" aria-label="Mais">+</button>
+          <button class="btn primary" id="customGo">Comprar <span id="customTotal"></span></button>
+        </div>
+        <div class="hint" id="customRange"></div>
+      </div>
       <details class="shop-orders" id="shopOrdersBox"><summary>Seus pedidos</summary><ul class="history" id="shopOrders"></ul></details>
     </div>
 
