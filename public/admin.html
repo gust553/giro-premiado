@@ -48,14 +48,14 @@
 
 <main id="panel" class="wrap hidden">
   <div class="setup-banner hidden" id="shopBanner">
-    <div><b>A loja de giros está desligada.</b><span>Os jogadores ainda não conseguem comprar giros. Crie os pacotes, informe sua chave Pix e ligue a loja.</span></div>
+    <div><b>A loja de coins está desligada.</b><span>Os jogadores ainda não conseguem comprar coins. Crie os pacotes, informe sua chave Pix e ligue a loja.</span></div>
     <button class="btn primary" id="shopBannerBtn">Configurar loja</button>
   </div>
   <div class="stats" id="stats"></div>
 
   <div class="admin-tabs">
-    <button data-tab="users" class="active">Usuários & Tokens</button>
-    <button data-tab="shop">Loja de giros <span id="ordersBadge" class="badge wait hidden"></span></button>
+    <button data-tab="users" class="active">Usuários & Coins</button>
+    <button data-tab="shop">Loja de coins <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
     <button data-tab="redeem">Resgate do prêmio</button>
@@ -70,7 +70,7 @@
       <input id="userSearch" placeholder="Buscar por nome, e-mail, telefone ou ID da plataforma" style="flex:1;min-width:220px">
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Nome</th><th>Contato</th><th>ID plataforma</th><th>Status</th><th>Tokens</th><th>Adicionar / remover tokens</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th>Contato</th><th>ID plataforma</th><th>Status</th><th>Coins</th><th>Adicionar / remover coins</th><th></th></tr></thead>
       <tbody id="usersBody"></tbody>
     </table></div>
   </section>
@@ -159,10 +159,10 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h3 style="margin-top:0">Valor do token</h3>
+      <h3 style="margin-top:0">Preço do coin</h3>
       <form id="tokenForm">
         <div class="grid-form">
-          <div><label>Quanto custa 1 token (R$)</label><input name="tokenPrice" inputmode="decimal" placeholder="Ex.: 0,50"></div>
+          <div><label>Quanto custa 1 coin (R$)</label><input name="tokenPrice" inputmode="decimal" placeholder="Ex.: 0,50"></div>
           <div><label><input type="checkbox" name="customEnabled"> Jogador pode comprar a <b>quantidade que quiser</b></label></div>
           <div><label>Mínimo por compra</label><input name="customMin" type="number" min="1"></div>
           <div><label>Máximo por compra</label><input name="customMax" type="number" min="1"></div>
@@ -174,20 +174,20 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h3 style="margin-top:0">Pacotes de tokens</h3>
+      <h3 style="margin-top:0">Pacotes de coins</h3>
       <form id="pkgForm" class="grid-form">
         <input type="hidden" name="id">
-        <div><label>Quantidade de tokens</label><input name="tokens" type="number" min="1" required placeholder="10"></div>
+        <div><label>Quantidade de coins</label><input name="tokens" type="number" min="1" required placeholder="10"></div>
         <div><label>Preço do pacote (R$)</label><input name="price" inputmode="decimal" placeholder="vazio = automático"></div>
         <div><label>Etiqueta (opcional)</label><input name="label" maxlength="30" placeholder="Ex.: Promoção"></div>
         <div><label><input type="checkbox" name="highlight"> Mais vendido</label>
              <label><input type="checkbox" name="active" checked> Ativo na loja</label></div>
         <div class="row"><button class="btn primary">Salvar pacote</button><button type="button" class="btn ghost" id="pkgCancel">Cancelar</button></div>
       </form>
-      <div class="hint">Deixe o preço <b>vazio</b> para o pacote custar automaticamente <b>tokens × valor do token</b>. Coloque um preço menor para dar desconto: a loja mostra "economize X%".</div>
+      <div class="hint">Deixe o preço <b>vazio</b> para o pacote custar automaticamente <b>coins × preço do coin</b>. Coloque um preço menor para dar desconto: a loja mostra "economize X%".</div>
       <div id="pkgMsg" class="msg"></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Pacote</th><th>Preço</th><th>Preço por token</th><th>Desconto</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Pacote</th><th>Preço</th><th>Preço por coin</th><th>Desconto</th><th>Status</th><th></th></tr></thead>
         <tbody id="pkgBody"></tbody>
       </table></div>
     </div>
@@ -199,7 +199,7 @@
         <h4>Forma de pagamento</h4>
         <div class="mode-pick">
           <label class="mode-opt"><input type="radio" name="method" value="manual"><span><b>Pix manual</b><small>O jogador paga para a sua chave Pix e você aprova o pedido aqui. Sem taxas.</small></span></label>
-          <label class="mode-opt"><input type="radio" name="method" value="mercadopago"><span><b>Pix automático (Mercado Pago)</b><small>O pagamento é confirmado sozinho e os tokens caem em segundos. O Mercado Pago cobra taxa por venda.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="method" value="mercadopago"><span><b>Pix automático (Mercado Pago)</b><small>O pagamento é confirmado sozinho e os coins caem em segundos. O Mercado Pago cobra taxa por venda.</small></span></label>
         </div>
         <div id="manualCfg" class="grid-form" style="margin-top:6px">
           <div><label>Tipo da chave Pix</label>
@@ -227,7 +227,7 @@
     <div id="signupMsg" class="msg"></div>
 
     <h3>Backup</h3>
-    <p class="hint">Baixa uma cópia completa do banco (jogadores, tokens, prêmios, giros e convites). Faça isso com frequência e guarde em lugar seguro: o arquivo tem dados pessoais dos jogadores.</p>
+    <p class="hint">Baixa uma cópia completa do banco (jogadores, coins, prêmios, giros e convites). Faça isso com frequência e guarde em lugar seguro: o arquivo tem dados pessoais dos jogadores.</p>
     <a class="btn primary" href="/api/admin/backup" download>Baixar backup agora</a>
   </section>
 
@@ -239,16 +239,16 @@
       <form id="affForm">
         <div class="mode-pick">
           <label class="mode-opt"><input type="radio" name="mode" value="off"><span><b>Desativado</b><small>Ninguém vê o programa de convites.</small></span></label>
-          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>Barra de presentes</b><small>Cada convidado aprovado enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos giros vale. Ao completar, recomeça.</small></span></label>
-          <label class="mode-opt"><input type="radio" name="mode" value="percent"><span><b>Porcentagem por níveis</b><small>Quando você dá tokens a alguém, quem convidou ganha uma % disso — e quem convidou esse também, até 6 níveis.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>Barra de presentes</b><small>Cada convidado aprovado enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos coins vale. Ao completar, recomeça.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="percent"><span><b>Porcentagem por níveis</b><small>Quando você dá coins a alguém, quem convidou ganha uma % disso — e quem convidou esse também, até 6 níveis.</small></span></label>
         </div>
 
         <div id="barCfg" class="hidden">
-          <h4>Presentes da barra <span class="hint">(giros em cada casa; 0 = sem presente)</span></h4>
+          <h4>Presentes da barra <span class="hint">(coins em cada casa; 0 = sem presente)</span></h4>
           <div class="cfg-grid" id="barInputs"></div>
         </div>
         <div id="lvlCfg" class="hidden">
-          <h4>Porcentagem por nível <span class="hint">(sobre os tokens que o convidado recebe de você)</span></h4>
+          <h4>Porcentagem por nível <span class="hint">(sobre os coins que o convidado recebe de você)</span></h4>
           <div class="cfg-grid six" id="lvlInputs"></div>
           <div class="hint" id="lvlExample"></div>
         </div>

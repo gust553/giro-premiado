@@ -22,7 +22,7 @@ function setConfig(body) {
   const cur = getConfig(); // o que não vier no pedido continua como está
   const bar = Array.from({ length: BAR_STEPS }, (_, i) => Number((body.bar || cur.bar)[i] || 0));
   const levels = Array.from({ length: MAX_LEVELS }, (_, i) => Number((body.levels || cur.levels)[i] || 0));
-  if (bar.some(v => !Number.isInteger(v) || v < 0 || v > 1000)) return { error: 'Os presentes da barra devem ser tokens inteiros entre 0 e 1000.' };
+  if (bar.some(v => !Number.isInteger(v) || v < 0 || v > 1000)) return { error: 'Os presentes da barra devem ser coins inteiros entre 0 e 1000.' };
   if (levels.some(v => !Number.isFinite(v) || v < 0 || v > 100)) return { error: 'As porcentagens devem ficar entre 0 e 100.' };
   if (mode === 'bar' && !bar.some(v => v > 0)) return { error: 'Defina pelo menos um presente na barra.' };
   if (mode === 'percent' && !levels.some(v => v > 0)) return { error: 'Defina a porcentagem de pelo menos um nível.' };

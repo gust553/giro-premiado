@@ -1,6 +1,8 @@
 # Giro Premiado
 
-Site de roleta onde cada giro consome 1 token. Somente o admin dá tokens, cadastra prêmios, define estoque e probabilidades.
+> A moeda do site se chama **coin** (ícone em `public/coin.svg`). Cada giro da roleta custa 1 coin.
+
+Site de roleta onde cada giro consome 1 coin. Somente o admin dá coins, cadastra prêmios, define estoque e probabilidades.
 
 ## Rodar
 
@@ -20,9 +22,9 @@ Os dados ficam no arquivo `giro.db` (ou `roleta.db`, se você já usava a versã
 ## Fluxo
 
 1. O usuário se cadastra com nome, e-mail, telefone e senha. O **ID da plataforma** é opcional: ligue ou desligue na aba **⚙️ Cadastro** do admin (quando ligado, é obrigatório e único por conta).
-2. No admin, aba **Usuários & Tokens**, você confere a conta e clica **Aprovar conta**. Só contas aprovadas podem receber tokens.
-3. Você adiciona (ou remove) tokens. A tela do usuário atualiza sozinha a cada 15 s.
-4. O usuário gira: perde 1 token. Sem tokens, o botão fica bloqueado.
+2. No admin, aba **Usuários & Coins**, você confere a conta e clica **Aprovar conta**. Só contas aprovadas podem receber coins.
+3. Você adiciona (ou remove) coins. A tela do usuário atualiza sozinha a cada 15 s.
+4. O usuário gira: perde 1 coin. Sem coins, o botão fica bloqueado.
 5. Em **Giros & Entregas** você vê quem ganhou o quê, com contato, e marca como entregue.
 
 ## Prêmios e probabilidades
@@ -44,28 +46,28 @@ No admin, aba **Resgate do prêmio**, escolha o canal e informe o link:
 
 Quando alguém ganha, aparece confete, som de vitória e o botão de resgate. O botão também fica no histórico do jogador até você marcar o prêmio como entregue. O **código do resgate** (#número) é o mesmo que aparece na aba **Giros & Entregas**, para você conferir.
 
-## Loja de tokens (compra com Pix)
+## Loja de coins (compra com Pix)
 
-Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do saldo, e o botão de girar vira **🛒 Comprar giros** quando os tokens acabam. Você cria os **pacotes** (quantidade de tokens + preço, com etiqueta opcional e destaque "🔥 mais vendido").
+Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do saldo, e o botão de girar vira **🛒 Comprar giros** quando os coins acabam. Você cria os **pacotes** (quantidade de coins + preço, com etiqueta opcional e destaque "🔥 mais vendido").
 
-**Valor do token** (cartão **💲 Valor do token** na aba Loja)
-- Defina quanto custa 1 token (ex.: R$ 0,50).
-- Pacote com preço **em branco** custa automaticamente *tokens × valor do token* e acompanha qualquer mudança no valor.
+**Valor do coin** (cartão **💲 Valor do coin** na aba Loja)
+- Defina quanto custa 1 coin (ex.: R$ 0,50).
+- Pacote com preço **em branco** custa automaticamente *coins × valor do coin* e acompanha qualquer mudança no valor.
 - Pacote com preço **menor** que o valor normal mostra o preço riscado e "economize X%" na loja.
-- Opcional: libere a **compra de quantidade livre** (o jogador escolhe quantos tokens quer, entre um mínimo e um máximo que você define). O preço é sempre calculado no servidor.
+- Opcional: libere a **compra de quantidade livre** (o jogador escolhe quantos coins quer, entre um mínimo e um máximo que você define). O preço é sempre calculado no servidor.
 
 **Pix manual (sem taxas)**
 1. Em **Configuração da loja**, escolha *Pix manual* e preencha tipo e chave Pix, nome e cidade de quem recebe.
 2. O jogador escolhe o pacote e recebe um QR Code / Pix Copia e Cola com o **valor exato** e o **código do pedido** como identificador (ex.: `GP7KQ2M9XA`).
 3. Depois de pagar, ele toca em **Já paguei** e o pedido aparece em **Pedidos → Para conferir** (com contador na aba).
-4. Você confere no app do banco e clica **Aprovar**: os tokens caem na hora e o jogador vê a comemoração.
+4. Você confere no app do banco e clica **Aprovar**: os coins caem na hora e o jogador vê a comemoração.
 
 **Pix automático (Mercado Pago)**
 1. Crie uma aplicação no Mercado Pago e configure no servidor: `MP_ACCESS_TOKEN`, `PUBLIC_URL` e `MP_WEBHOOK_SECRET`.
 2. Cadastre o webhook `https://SEU-SITE/api/webhooks/mercadopago` com o evento **Pagamentos**.
 3. Escolha *Pix automático* no admin. O pagamento é confirmado sozinho em segundos.
 
-**Segurança da loja:** a chave do Mercado Pago fica só no servidor; todo aviso de pagamento tem a assinatura conferida e o pagamento é sempre **reconsultado na API** (valor, código do pedido e situação) antes de liberar tokens; cada pedido só libera tokens uma vez; no máximo 3 pedidos em aberto por conta. Opcionalmente, compras geram comissão no modo % dos afiliados.
+**Segurança da loja:** a chave do Mercado Pago fica só no servidor; todo aviso de pagamento tem a assinatura conferida e o pagamento é sempre **reconsultado na API** (valor, código do pedido e situação) antes de liberar coins; cada pedido só libera coins uma vez; no máximo 3 pedidos em aberto por conta. Opcionalmente, compras geram comissão no modo % dos afiliados.
 
 ## Afiliados (convites)
 
@@ -73,7 +75,7 @@ Cada jogador tem um link de convite (`/?ref=CODIGO`) com botão de copiar e de e
 
 - **Desativado**: o programa some do site.
 - **🎁 Barra de presentes**: cada convidado aprovado enche 1 casa da barra (1 a 10). Você define quantos giros vale o presente de cada casa (0 = sem presente). Ao completar a 10ª casa, a barra recomeça do zero.
-- **📈 Porcentagem por níveis**: quando você dá tokens a alguém, quem convidou essa pessoa (nível 1) ganha a % que você definiu, quem convidou esse (nível 2) também, e assim até o nível 6. Frações vão acumulando até virar 1 giro inteiro. Tokens ganhos por convite não geram novas comissões.
+- **📈 Porcentagem por níveis**: quando você dá coins a alguém, quem convidou essa pessoa (nível 1) ganha a % que você definiu, quem convidou esse (nível 2) também, e assim até o nível 6. Frações vão acumulando até virar 1 giro inteiro. Coins ganhos por convite não geram novas comissões.
 
 **Regras contra fraude nos convites**
 - O convite só conta depois que você **aprova a conta** do convidado.
@@ -102,8 +104,8 @@ A senha do admin precisa ter 12+ caracteres e o `JWT_SECRET` 32+. Em produção 
 | E-mail temporário | Domínios descartáveis (yopmail, mailinator etc.) são recusados. |
 | Robôs | Campo armadilha invisível + tempo mínimo de preenchimento do cadastro. |
 | Força bruta | Conta travada 15 min após 5 senhas erradas; limite de tentativas por IP em login, cadastro, giro e admin. |
-| Giro | Intervalo mínimo de 5 s; desconto do token é atômico (não dá para girar 2× com 1 token). |
-| Tokens | Só para contas aprovadas; o painel avisa e pede confirmação se a conta divide aparelho/rede com outras. |
+| Giro | Intervalo mínimo de 5 s; desconto do coin é atômico (não dá para girar 2× com 1 coin). |
+| Coins | Só para contas aprovadas; o painel avisa e pede confirmação se a conta divide aparelho/rede com outras. |
 | Resgate | Código aleatório e único por prêmio (ex.: `K7QM-4XPA`). Busque o código na aba **Giros & Entregas** antes de entregar. |
 | Site | Cabeçalhos de segurança (CSP, anti-iframe), proteção CSRF e cookies `httpOnly`. |
 

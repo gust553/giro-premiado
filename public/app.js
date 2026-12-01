@@ -123,22 +123,22 @@ async function loadAffiliate() {
   $('#affBar').classList.toggle('hidden', a.mode !== 'bar');
   $('#affLevels').classList.toggle('hidden', a.mode !== 'percent');
   if (a.mode === 'bar') {
-    $('#affLead').textContent = 'Cada amigo convidado e aprovado preenche uma casa da barra. Nas casas com presente, você ganha giros na hora. Ao completar 10, a barra recomeça.';
+    $('#affLead').textContent = 'Cada amigo convidado e aprovado preenche uma casa da barra. Nas casas com presente, você ganha coins na hora. Ao completar 10, a barra recomeça.';
     $('#barCount').textContent = a.progress;
     $('#barCycles').textContent = a.cycles ? `${a.cycles} ${a.cycles === 1 ? 'barra completa' : 'barras completas'}` : '';
     $('#giftBar').innerHTML = a.bar.map((g, i) => {
       const cls = i < a.progress ? 'done' : i === a.progress ? 'next' : '';
-      return `<div class="gift-step ${cls} ${g ? 'has' : ''}" title="Convite ${i + 1}${g ? ` · ${g} giro(s)` : ''}">${g ? ic('gift') : (i < a.progress ? ic('check') : '')}${g ? `<small>+${g}</small>` : ''}</div>`;
+      return `<div class="gift-step ${cls} ${g ? 'has' : ''}" title="Convite ${i + 1}${g ? ` · ${g} coin(s)` : ''}">${g ? ic('gift') : (i < a.progress ? ic('check') : '')}${g ? `<small>+${g}</small>` : ''}</div>`;
     }).join('');
     const nextGift = a.bar.findIndex((g, i) => i >= a.progress && g > 0);
     $('#barNext').textContent = nextGift >= 0
-      ? `Faltam ${nextGift - a.progress + 1} convite(s) para ganhar +${a.bar[nextGift]} giro(s).`
+      ? `Faltam ${nextGift - a.progress + 1} convite(s) para ganhar +${a.bar[nextGift]} coin(s).`
       : 'Complete a barra para recomeçar e ganhar de novo!';
   } else {
-    $('#affLead').textContent = 'Ganhe uma parte dos giros dos seus convidados e também dos convidados deles, até 6 níveis.';
+    $('#affLead').textContent = 'Ganhe uma parte dos coins dos seus convidados e também dos convidados deles, até 6 níveis.';
     $('#levelsBody').innerHTML = a.levels.map((p, i) => p > 0 ? `<tr><td>${i + 1}º</td><td>${String(p).replace('.', ',')}%</td><td>${a.levelCounts[i]}</td></tr>` : '').join('');
   }
-  $('#affEarned').innerHTML = `Você já ganhou <b>${String(a.earned).replace('.', ',')}</b> giro(s) com convites` +
+  $('#affEarned').innerHTML = `Você já ganhou <b>${String(a.earned).replace('.', ',')}</b> coin(s) com convites` +
     (a.balance > 0 ? ` <span class="small">(+${a.balance.toFixed(2).replace('.', ',')} acumulando)</span>` : '');
   $('#invCount').textContent = a.invited.length;
   $('#invList').innerHTML = a.invited.map(i => { const [t, c] = STATUS[i.status] || ['', 'muted'];
@@ -149,7 +149,7 @@ async function loadAffiliate() {
   const key = 'rr_seen_' + me.id, raw = store.get(key), seen = Number(raw || 0), top = a.rewards[0]?.id || 0;
   if (raw !== null && top > seen) {
     const total = a.rewards.filter(r => r.id > seen).reduce((t, r) => t + r.amount, 0);
-    toast(`Você ganhou +${String(Math.round(total * 100) / 100).replace('.', ',')} giro(s) com seus convites!`, 'gift');
+    toast(`Você ganhou +${String(Math.round(total * 100) / 100).replace('.', ',')} coin(s) com seus convites!`, 'gift');
     Sfx.win(); confetti(2500);
   }
   store.set(key, String(top));
@@ -199,9 +199,9 @@ function show() {
   $('#hubBtn').disabled = !can;
   $('#spinBtn').classList.toggle('ready', can);
   $('#wheelWrap').classList.toggle('ready', can);
-  $('#spinSub').textContent = me.tokens > 0 ? `usa 1 giro · você tem ${me.tokens}` : 'sem giros no momento';
-  $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro da roleta usa 1 do seu saldo. Boa sorte!'
-    : shopOn ? 'Seus giros acabaram. Compre mais e continue concorrendo.' : 'Seus giros acabaram. Participe das brincadeiras da plataforma para ganhar mais.';
+  $('#spinSub').textContent = me.tokens > 0 ? `cada giro custa 1 coin · você tem ${me.tokens}` : 'sem coins no momento';
+  $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro da roleta custa 1 coin. Boa sorte!'
+    : shopOn ? 'Seus coins acabaram. Compre mais e continue concorrendo.' : 'Seus coins acabaram. Participe das brincadeiras da plataforma para ganhar mais.';
   if (!wheel.spinning) $('#spinMsg').textContent = '';
   // loja: botão "+" ao lado do saldo, e o botão de girar vira "comprar" quando acabam os tokens
   $('#buyBtn').classList.toggle('hidden', !shopOn);
@@ -209,7 +209,7 @@ function show() {
   $('#verifyShop').classList.toggle('hidden', !shopOn);
   $('#buyBtn2').classList.toggle('hidden', !shopOn);
   const buyMode = shopOn && me.tokens < 1 && !wheel.spinning;
-  $('#spinLabel').textContent = buyMode ? 'COMPRAR GIROS' : 'GIRAR AGORA';
+  $('#spinLabel').textContent = buyMode ? 'COMPRAR COINS' : 'GIRAR AGORA';
   if (buyMode) {
     $('#spinBtn').disabled = false;
     $('#spinBtn').classList.add('ready');
@@ -280,7 +280,7 @@ function showResult(r) {
   $('#resTitle').textContent = won ? r.prize.name : 'Quase lá!';
   $('#resText').textContent = won
     ? (r.redeem ? 'Clique no botão abaixo e fale com a gente para resgatar seu prêmio.' : 'O organizador vai entrar em contato para a entrega do seu prêmio.')
-    : (r.tokens > 0 ? `Você ainda tem ${r.tokens} ${r.tokens === 1 ? 'giro' : 'giros'}. A sorte pode estar no próximo!` : shopOn ? 'Compre mais giros e tente de novo.' : 'Participe das brincadeiras da plataforma para ganhar mais giros.');
+    : (r.tokens > 0 ? `Você ainda tem ${r.tokens} ${r.tokens === 1 ? 'coin' : 'coins'}. A sorte pode estar no próximo giro!` : shopOn ? 'Compre mais coins e tente de novo.' : 'Participe das brincadeiras da plataforma para ganhar mais coins.');
 
   $('#resCode').classList.toggle('hidden', !won);
   if (won) $('#resCode').innerHTML = `Código do resgate <b>${esc(r.code)}</b>`;
@@ -295,7 +295,7 @@ function showResult(r) {
   }
   $('#resAgain').classList.toggle('hidden', r.tokens < 1);
   $('#resAgain').className = 'btn block ' + (won ? 'ghost' : 'primary');
-  $('#resAgain').textContent = `Girar de novo · ${r.tokens} ${r.tokens === 1 ? 'giro' : 'giros'}`;
+  $('#resAgain').textContent = `Girar de novo · ${r.tokens} ${r.tokens === 1 ? 'coin' : 'coins'}`;
   $('#resultModal').classList.remove('hidden');
 
   if (won) { Sfx.win(); confetti(); setTimeout(() => confetti(3000), 1200); }
@@ -345,10 +345,10 @@ async function openShop() {
     return `<button class="pkg ${p.highlight ? 'hot' : ''}" data-id="${p.id}">
       ${p.highlight ? '<span class="pkg-badge">MAIS VENDIDO</span>' : p.label ? `<span class="pkg-badge soft">${esc(p.label.toUpperCase())}</span>` : ''}
       ${ic('coin', 'coin-lg')}
-      <b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'giro' : 'giros'}</span>
+      <b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'coin' : 'coins'}</span>
       <span class="pkg-price">${brl(p.price_cents)}</span>
       ${p.full_cents > p.price_cents ? `<small class="pkg-old">${brl(p.full_cents)}</small>` : ''}
-      <small class="pkg-each">${brl(each)} por giro${shopData.packages.length > 1 && each === best ? ' · melhor preço' : ''}</small>
+      <small class="pkg-each">${brl(each)} por coin${shopData.packages.length > 1 && each === best ? ' · melhor preço' : ''}</small>
       ${p.full_cents > p.price_cents ? `<span class="pkg-save">economize ${Math.round((1 - p.price_cents / p.full_cents) * 100)}%</span>` : ''}
     </button>`;
   }).join('') || '<p class="muted center">Nenhum pacote disponível agora.</p>';
@@ -356,8 +356,8 @@ async function openShop() {
   const c = shopData.custom;
   $('#customBuy').classList.toggle('hidden', !c);
   if (c) {
-    $('#unitPrice').textContent = `1 giro = ${brl(unit)}`;
-    $('#customRange').textContent = `De ${c.min} a ${c.max} giros.`;
+    $('#unitPrice').textContent = `1 coin = ${brl(unit)}`;
+    $('#customRange').textContent = `De ${c.min} a ${c.max} coins.`;
     const q = $('#customQty'); q.min = c.min; q.max = c.max;
     if (!q.value) q.value = c.min;
     paintCustom();
@@ -373,7 +373,7 @@ function renderShopOrders() {
   // pedido em aberto aparece já de cara, para o jogador retomar o pagamento
   $('#shopOrdersBox').open = list.some(o => ['pending', 'claimed'].includes(o.status));
   $('#shopOrders').innerHTML = list.map(o => { const [t, c] = ORDER_STATUS[o.status] || [o.status, 'muted'];
-    return `<li><div class="row-main">${ic('coin', 'coin')}<div><span class="title">${o.tokens} giros · ${brl(o.amount_cents)}</span>
+    return `<li><div class="row-main">${ic('coin', 'coin')}<div><span class="title">${o.tokens} coins · ${brl(o.amount_cents)}</span>
       <small>${fmtDate(o.created_at)}</small></div></div>
       ${['pending', 'claimed'].includes(o.status) ? `<button class="btn sm primary" data-open="${o.code}">Ver Pix</button>` : `<span class="tag ${c}">${t}</span>`}</li>`; }).join('');
 }
@@ -383,14 +383,14 @@ function showOrder(o) {
   if (o.status === 'paid') return orderPaid(o);
   shopView('shopPay');
   $('#payAmount').textContent = brl(o.amount_cents);
-  $('#payTokens').textContent = ` · ${o.tokens} giros`;
+  $('#payTokens').textContent = ` · ${o.tokens} coins`;
   if (o.qr) $('#payQr').src = o.qr;
   $('#payCode').value = o.pix_code || '';
   $('#payRef').textContent = o.code;
   const manual = o.method === 'manual';
   $('#payStep3').innerHTML = manual
-    ? 'Depois de pagar, toque em <b>Já paguei</b>. Seus giros são liberados assim que o pagamento for conferido.'
-    : 'Pronto! Os giros caem sozinhos em alguns segundos, pode deixar esta tela aberta.';
+    ? 'Depois de pagar, toque em <b>Já paguei</b>. Seus coins são liberados assim que o pagamento for conferido.'
+    : 'Pronto! Os coins caem sozinhos em alguns segundos, pode deixar esta tela aberta.';
   $('#payClaim').classList.toggle('hidden', !(manual && o.status === 'pending'));
   const msg = { pending: manual ? '' : '<span class="spinner"></span> Aguardando pagamento...',
     claimed: '<span class="spinner"></span> Recebemos seu aviso! Estamos conferindo o pagamento.',
@@ -415,7 +415,7 @@ function startPolling() {
 function orderPaid(o) {
   clearInterval(pollTimer);
   shopView('shopDone');
-  $('#doneTitle').textContent = `+${o.tokens} giros!`;
+  $('#doneTitle').textContent = `+${o.tokens} coins!`;
   Sfx.win(); confetti();
   load();
 }
@@ -468,7 +468,7 @@ function closeShop() { clearInterval(pollTimer); $('#shopModal').classList.add('
 $('#shopClose').onclick = closeShop;
 $('#doneSpin').onclick = async () => { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); await load(); spin(); };
 // clicar no saldo abre a loja
-$('#balanceBtn').onclick = () => shopOn ? openShop() : toast('A compra de giros ainda não está disponível.', 'info');
+$('#balanceBtn').onclick = () => shopOn ? openShop() : toast('A compra de coins ainda não está disponível.', 'info');
 $('#buyBtn2').onclick = openShop;
 
 // mostra o campo "ID da plataforma" só quando ativado no admin

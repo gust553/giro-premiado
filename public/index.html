@@ -25,7 +25,21 @@
     <ellipse cx="26" cy="21" rx="3.5" ry="2.3" fill="#fff" opacity=".7"/>
   </symbol>
   <symbol id="i-logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="url(#g-gold)" stroke-width="2.5"/><path d="M16 16 16 4.5A11.5 11.5 0 0 1 26 10.3Z" fill="url(#g-gold)"/><path d="M16 16 26 21.7A11.5 11.5 0 0 1 16 27.5Z" fill="url(#g-gold)" opacity=".75"/><path d="M16 16 6 21.7A11.5 11.5 0 0 1 6 10.3Z" fill="url(#g-gold)" opacity=".5"/><circle cx="16" cy="16" r="3.2" fill="#07070b" stroke="url(#g-gold)" stroke-width="1.6"/></symbol>
-  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="url(#g-gold)"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#8a5a0c" stroke-opacity=".55" stroke-width="1.4"/><path d="M12 8.2 13.1 10.6 15.7 10.9 13.8 12.7 14.3 15.3 12 14 9.7 15.3 10.2 12.7 8.3 10.9 10.9 10.6Z" fill="#8a5a0c" fill-opacity=".7"/></symbol>
+  <linearGradient id="c-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c8"/><stop offset=".35" stop-color="#e9b54f"/><stop offset=".7" stop-color="#9a6411"/><stop offset="1" stop-color="#f6d27e"/></linearGradient>
+  <radialGradient id="c-face" cx=".36" cy=".3" r=".85"><stop offset="0" stop-color="#fff0bd"/><stop offset=".5" stop-color="#f2c46d"/><stop offset="1" stop-color="#c98a1f"/></radialGradient>
+  <linearGradient id="c-emb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b47716"/><stop offset="1" stop-color="#6e4206"/></linearGradient>
+  <symbol id="i-coin" viewBox="0 0 64 64">
+    <circle cx="32" cy="32" r="31" fill="url(#c-rim)"/>
+    <circle cx="32" cy="32" r="28.6" fill="none" stroke="#7a4c0a" stroke-opacity=".55" stroke-width="3" stroke-dasharray="1.3 1.7"/>
+    <circle cx="32" cy="32" r="25.5" fill="url(#c-face)"/>
+    <circle cx="32" cy="32" r="25.5" fill="none" stroke="#fff3cf" stroke-opacity=".55" stroke-width="1"/>
+    <circle cx="32" cy="32" r="20.5" fill="none" stroke="#8a560c" stroke-opacity=".5" stroke-width="1.6"/>
+    <path d="M40.5 23.5A12 12 0 1 0 44 33H33.5" fill="none" stroke="#5a3605" stroke-opacity=".45" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(.7 1)"/>
+    <path d="M40.5 23.5A12 12 0 1 0 44 33H33.5" fill="none" stroke="url(#c-emb)" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M40.5 23.5A12 12 0 0 0 21 26" fill="none" stroke="#fff3cf" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round" transform="translate(-.6 -.9)"/>
+    <ellipse cx="22" cy="17" rx="10" ry="4.6" transform="rotate(-32 22 17)" fill="#fff" opacity=".38"/>
+    <path d="M49 12l1.2 3 3 1.2-3 1.2L49 20.4l-1.2-3-3-1.2 3-1.2z" fill="#fff" opacity=".85"/>
+  </symbol>
   <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></symbol>
@@ -59,7 +73,7 @@
     </a>
     <div class="top-actions">
       <div id="userBar" class="top-actions hidden">
-        <button class="balance" id="balanceBtn" title="Seu saldo de giros · comprar mais">
+        <button class="balance" id="balanceBtn" title="Seu saldo de coins · comprar mais">
           <svg class="i coin"><use href="#i-coin"/></svg>
           <b id="tokenChip">0</b>
           <span class="balance-plus" id="buyBtn" aria-hidden="true"><svg class="i"><use href="#i-plus"/></svg></span>
@@ -81,7 +95,7 @@
   <div class="hero-copy">
     <span class="eyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Prêmios reais toda semana</span>
     <h1 class="hero-title">Gire a roleta.<br><span class="gold-text">Ganhe prêmios.</span></h1>
-    <p class="hero-sub">Crie sua conta em segundos, receba seus giros e descubra o que a sorte reservou para você.</p>
+    <p class="hero-sub">Crie sua conta em segundos, receba seus coins e descubra o que a sorte reservou para você.</p>
   </div>
 
   <div class="hero-wheel" aria-hidden="true">
@@ -140,7 +154,7 @@
     <button class="spin-btn" id="spinBtn">
       <span class="spin-shine"></span>
       <span id="spinLabel">GIRAR AGORA</span>
-      <small id="spinSub">usa 1 giro</small>
+      <small id="spinSub">cada giro custa 1 coin</small>
     </button>
     <div id="spinMsg" class="spin-msg" role="status"></div>
   </section>
@@ -148,14 +162,14 @@
   <aside class="side">
     <div class="card balance-card">
       <div class="card-label">Seu saldo</div>
-      <div class="balance-big"><svg class="coin-lg"><use href="#i-coin"/></svg><b id="tokenCount">0</b><span>giros</span></div>
+      <div class="balance-big"><svg class="coin-lg"><use href="#i-coin"/></svg><b id="tokenCount">0</b><span>coins</span></div>
       <p class="muted small" id="tokenHint"></p>
-      <button class="btn primary block hidden" id="buyBtn2"><svg class="i"><use href="#i-bag"/></svg> Comprar giros</button>
+      <button class="btn primary block hidden" id="buyBtn2"><svg class="i"><use href="#i-bag"/></svg> Comprar coins</button>
     </div>
 
     <div class="card notice-card hidden" id="verifyBox">
       <svg class="i"><use href="#i-clock"/></svg>
-      <p>Sua conta está em análise. Assim que for aprovada, você poderá receber giros.<span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar.</span></p>
+      <p>Sua conta está em análise. Assim que for aprovada, você poderá receber coins.<span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar.</span></p>
     </div>
 
     <div class="card aff-card hidden" id="affCard">
@@ -199,23 +213,23 @@
 
 <div id="toast" class="toast hidden" role="status"></div>
 
-<!-- Loja de giros -->
-<div id="shopModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Comprar giros">
+<!-- Loja de coins -->
+<div id="shopModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Comprar coins">
   <div class="sheet shop-card">
     <button class="sheet-close" id="shopClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
 
     <div id="shopList">
       <div class="sheet-head">
         <span class="sheet-ic"><svg class="i"><use href="#i-bag"/></svg></span>
-        <h2>Comprar giros</h2>
-        <p class="muted">Escolha um pacote e pague com Pix. Os giros entram na sua conta assim que o pagamento é confirmado.</p>
+        <h2>Comprar coins</h2>
+        <p class="muted">Escolha um pacote e pague com Pix. Os coins entram na sua conta assim que o pagamento é confirmado.</p>
       </div>
       <div class="pkg-grid" id="pkgGrid"></div>
       <div class="custom-buy hidden" id="customBuy">
         <div class="custom-head"><b>Outra quantidade</b><span class="muted small" id="unitPrice"></span></div>
         <div class="custom-row">
           <button type="button" class="qty-btn" data-step="-1" aria-label="Menos">−</button>
-          <input id="customQty" type="number" inputmode="numeric" aria-label="Quantidade de giros">
+          <input id="customQty" type="number" inputmode="numeric" aria-label="Quantidade de coins">
           <button type="button" class="qty-btn" data-step="1" aria-label="Mais">+</button>
           <button class="btn primary" id="customGo">Comprar <span id="customTotal"></span></button>
         </div>
@@ -248,7 +262,7 @@
     <div id="shopDone" class="hidden center">
       <div class="done-ic"><svg class="i"><use href="#i-check"/></svg></div>
       <h2 class="win-title" id="doneTitle"></h2>
-      <p class="muted">Pagamento confirmado! Seus giros já estão na conta.</p>
+      <p class="muted">Pagamento confirmado! Seus coins já estão na conta.</p>
       <button class="btn primary block lg" id="doneSpin">Girar agora</button>
     </div>
   </div>

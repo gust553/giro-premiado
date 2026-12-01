@@ -118,7 +118,7 @@ $('#usersBody').onclick = async e => {
       try { await api(`/api/admin/users/${id}/tokens`, { method: 'POST', body }); }
       catch (err) {
         if (!err.data?.needsConfirm) throw err;
-        if (!confirm(err.message + '\n\nDar os tokens mesmo assim?')) return;
+        if (!confirm(err.message + '\n\nDar os coins mesmo assim?')) return;
         await api(`/api/admin/users/${id}/tokens`, { method: 'POST', body: { ...body, force: true } });
       }
     } else if (act === 'verify') {
@@ -297,7 +297,7 @@ async function loadFraud() {
     'Armadilha anti-robô no cadastro',
     `Conta travada por ${config.loginLockMinutes} min após ${config.loginMaxFails} senhas erradas`,
     `Intervalo mínimo de ${config.spinCooldownMs / 1000}s entre giros`,
-    'Tokens só para contas aprovadas; aviso antes de dar tokens a contas ligadas',
+    'Coins só para contas aprovadas; aviso antes de dar coins a contas ligadas',
     'Código de resgate aleatório e único por prêmio (não dá para adivinhar ou reaproveitar)',
     'Sorteio feito no servidor; painel admin protegido com Google Authenticator',
   ].map(t => `<li>${t}</li>`).join('');
@@ -331,7 +331,7 @@ function paintAffMode() {
   $('#barCfg').classList.toggle('hidden', mode !== 'bar');
   $('#lvlCfg').classList.toggle('hidden', mode !== 'percent');
   const lv = [...document.querySelectorAll('[data-lvl]')].map(i => Number(i.value || 0));
-  $('#lvlExample').innerHTML = 'Exemplo: se você der <b>100 tokens</b> a alguém, a rede acima ganha: ' +
+  $('#lvlExample').innerHTML = 'Exemplo: se você der <b>100 coins</b> a alguém, a rede acima ganha: ' +
     lv.map((p, i) => p ? `nível ${i + 1} → ${String(p).replace('.', ',')}` : '').filter(Boolean).join(' · ') +
     '. Frações vão acumulando até virar 1 giro.';
 }
@@ -408,15 +408,15 @@ async function loadShop() {
   const d = await api('/api/admin/shop');
   const st = d.stats;
   $('#shopStats').innerHTML = [['Para conferir', st.review], ['Vendas hoje', brl(st.todayCents)], ['Vendas no mês', brl(st.monthCents)],
-    ['Pedidos pagos', st.paidCount], ['Tokens vendidos', st.tokensSold]].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+    ['Pedidos pagos', st.paidCount], ['Coins vendidos', st.tokensSold]].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
   packages = d.packages;
   $('#pkgBody').innerHTML = packages.map(p => `<tr data-id="${p.id}">
-      <td><b>${p.tokens}</b> tokens ${p.highlight ? '<span class="badge wait">mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
+      <td><b>${p.tokens}</b> coins ${p.highlight ? '<span class="badge wait">mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
       <td><b>${brl(p.price_cents)}</b>${p.auto_price ? ' <span class="badge wait">automático</span>' : ''}</td><td>${brl(p.price_cents / p.tokens)}</td>
       <td>${p.full_cents > p.price_cents ? `<span class="badge ok">${Math.round((1 - p.price_cents / p.full_cents) * 100)}% off</span>` : p.full_cents && p.full_cents < p.price_cents ? '<span class="badge bad">acima do valor</span>' : '—'}</td>
       <td>${p.active ? '<span class="badge ok">Na loja</span>' : '<span class="badge bad">Inativo</span>'}</td>
       <td><div class="row"><button class="btn sm" data-pkg="edit">Editar</button><button class="btn sm danger" data-pkg="del">Excluir</button></div></td>
-    </tr>`).join('') || '<tr><td colspan="6" class="hint">Nenhum pacote. Crie o primeiro acima (ex.: 10 tokens por R$ 5,00).</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="6" class="hint">Nenhum pacote. Crie o primeiro acima (ex.: 10 coins por R$ 5,00).</td></tr>';
 
   const c = d.config, f = $('#shopForm');
   const t = $('#tokenForm');
@@ -429,7 +429,7 @@ async function loadShop() {
   f.affiliateOnPurchase.checked = c.affiliateOnPurchase;
   const hook = (c.publicUrl || location.origin).replace(/\/$/, '') + '/api/webhooks/mercadopago';
   $('#mpCfg').innerHTML = c.mpConfigured
-    ? `<p>Mercado Pago conectado.${c.publicUrl ? '' : ' <b>Falta PUBLIC_URL</b>: sem ela os tokens ainda caem (o site confere o pagamento enquanto o jogador está na tela), mas o aviso automático não chega.'}</p>
+    ? `<p>Mercado Pago conectado.${c.publicUrl ? '' : ' <b>Falta PUBLIC_URL</b>: sem ela os coins ainda caem (o site confere o pagamento enquanto o jogador está na tela), mas o aviso automático não chega.'}</p>
        <p class="hint">URL de notificação (webhook): <code>${esc(hook)}</code>${c.mpWebhookSecret ? ' · assinatura secreta configurada ' : ' · configure também <code>MP_WEBHOOK_SECRET</code>'}</p>`
     : `<p><b>Para ligar o Mercado Pago:</b></p>
        <ol class="hint steps">
@@ -493,9 +493,9 @@ function priceToCents(v) { const n = Number(String(v).replace(/\./g, '').replace
 function paintTokenExample() {
   const t = $('#tokenForm'), unit = priceToCents(t.tokenPrice.value);
   $('#tokenExample').innerHTML = unit
-    ? `Com 1 token = <b>${brl(unit)}</b>: 10 tokens = ${brl(unit * 10)} · 50 tokens = ${brl(unit * 50)} · 100 tokens = ${brl(unit * 100)}.` +
+    ? `Com 1 coin = <b>${brl(unit)}</b>: 10 coins = ${brl(unit * 10)} · 50 coins = ${brl(unit * 50)} · 100 coins = ${brl(unit * 100)}.` +
       (t.customEnabled.checked ? ` Na compra livre, o jogador paga de ${brl(unit * (+t.customMin.value || 0))} a ${brl(unit * (+t.customMax.value || 0))}.` : '')
-    : 'Defina o valor para usar preço automático nos pacotes e liberar a compra de quantidade livre.';
+    : 'Defina o preço do coin para usar preço automático nos pacotes e liberar a compra de quantidade livre.';
 }
 $('#tokenForm').addEventListener('input', paintTokenExample);
 $('#tokenForm').onsubmit = async e => {
@@ -504,7 +504,7 @@ $('#tokenForm').onsubmit = async e => {
   try {
     await api('/api/admin/shop/config', { method: 'PUT', body: { tokenPrice: t.tokenPrice.value, customEnabled: t.customEnabled.checked,
       customMin: t.customMin.value, customMax: t.customMax.value } });
-    $('#tokenMsg').className = 'msg ok'; $('#tokenMsg').textContent = '  Salvo! Os pacotes automáticos já usam o novo valor.';
+    $('#tokenMsg').className = 'msg ok'; $('#tokenMsg').textContent = '  Salvo! Os pacotes automáticos já usam o novo preço.';
     loadShop();
   } catch (err) { $('#tokenMsg').className = 'msg err'; $('#tokenMsg').textContent = '  ' + err.message; }
 };

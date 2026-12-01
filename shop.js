@@ -79,16 +79,16 @@ function setConfig(b) {
   }
   // valor do token e compra de quantidade livre
   const tokenPrice = b.tokenPrice !== undefined ? (String(b.tokenPrice).trim() === '' ? 0 : parsePrice(b.tokenPrice)) : cur.tokenPriceCents;
-  if (!Number.isInteger(tokenPrice) || tokenPrice < 0 || tokenPrice > 100_000_00) return { error: 'Valor do token inválido.' };
+  if (!Number.isInteger(tokenPrice) || tokenPrice < 0 || tokenPrice > 100_000_00) return { error: 'Preço do coin inválido.' };
   const customEnabled = b.customEnabled !== undefined ? !!b.customEnabled : cur.customEnabled;
   const customMin = b.customMin !== undefined ? parseInt(b.customMin, 10) : cur.customMin;
   const customMax = b.customMax !== undefined ? parseInt(b.customMax, 10) : cur.customMax;
   if (!Number.isInteger(customMin) || !Number.isInteger(customMax) || customMin < 1 || customMax < customMin || customMax > 100000)
     return { error: 'Quantidade mínima/máxima inválida.' };
-  if (customEnabled && !tokenPrice) return { error: 'Defina o valor do token para liberar a compra de quantidade livre.' };
-  if (customEnabled && tokenPrice * customMin < 100) return { error: 'Na compra livre, o pedido mínimo (valor do token × quantidade mínima) precisa dar pelo menos R$ 1,00.' };
+  if (customEnabled && !tokenPrice) return { error: 'Defina o preço do coin para liberar a compra de quantidade livre.' };
+  if (customEnabled && tokenPrice * customMin < 100) return { error: 'Na compra livre, o pedido mínimo (preço do coin × quantidade mínima) precisa dar pelo menos R$ 1,00.' };
   if (!tokenPrice && db.prepare('SELECT 1 FROM packages WHERE auto_price = 1 AND active = 1').get())
-    return { error: 'Há pacotes com preço automático: eles precisam de um valor de token.' };
+    return { error: 'Há pacotes com preço automático: eles precisam do preço do coin.' };
 
   const name = String(b.pixName ?? getSetting('pix_name', '')).trim().slice(0, 25);
   const city = String(b.pixCity ?? getSetting('pix_city', '')).trim().slice(0, 15);
@@ -119,10 +119,10 @@ function parsePrice(v) {
 }
 function validPackage(b) {
   const tokens = parseInt(b.tokens, 10);
-  if (!Number.isInteger(tokens) || tokens < 1 || tokens > 100000) return { error: 'Quantidade de tokens inválida.' };
+  if (!Number.isInteger(tokens) || tokens < 1 || tokens > 100000) return { error: 'Quantidade de coins inválida.' };
   const auto = String(b.price ?? '').trim() === '';   // preço em branco = automático
   const unit = getConfig().tokenPriceCents;
-  if (auto && !unit) return { error: 'Para usar preço automático, defina primeiro o valor do token (em Configuração da loja).' };
+  if (auto && !unit) return { error: 'Para usar preço automático, defina primeiro o preço do coin.' };
   const price = auto ? tokens * unit : parsePrice(b.price);
   if (!Number.isInteger(price) || price < 100 || price > 1_000_000_00) return { error: 'Preço inválido (o pacote precisa custar pelo menos R$ 1,00).' };
   return { tokens, price_cents: price, auto_price: auto ? 1 : 0, label: String(b.label || '').trim().slice(0, 30) || null, highlight: b.highlight ? 1 : 0, active: b.active === false ? 0 : 1 };
@@ -183,7 +183,7 @@ function markPaid(orderId, how, req) {
     db.prepare('UPDATE users SET tokens = tokens + ? WHERE id = ?').run(o.tokens, o.user_id);
     db.prepare('INSERT INTO token_log (user_id, amount, reason) VALUES (?, ?, ?)').run(o.user_id, o.tokens, `compra ${o.code}`);
     if (getConfig().affiliateOnPurchase) aff.onTokensGranted(o.user_id, o.tokens);
-    af.logEvent('purchase_paid', { req, userId: o.user_id, detail: `${o.code} · ${o.tokens} tokens · R$ ${(o.amount_cents / 100).toFixed(2)} · ${how}` });
+    af.logEvent('purchase_paid', { req, userId: o.user_id, detail: `${o.code} · ${o.tokens} coins · R$ ${(o.amount_cents / 100).toFixed(2)} · ${how}` });
     return true;
   });
 }
@@ -197,7 +197,7 @@ async function createOrder(user, { packageId, quantity }, req) {
     const qty = parseInt(quantity, 10);
     if (!cfg.customEnabled || !cfg.tokenPriceCents) throw fail(400, 'Compra de quantidade livre indisponível.');
     if (!Number.isInteger(qty) || qty < cfg.customMin || qty > cfg.customMax)
-      throw fail(400, `Escolha entre ${cfg.customMin} e ${cfg.customMax} giros.`);
+      throw fail(400, `Escolha entre ${cfg.customMin} e ${cfg.customMax} coins.`);
     pkg = { id: null, tokens: qty, price_cents: qty * cfg.tokenPriceCents };
   } else {
     pkg = listPackages().find(p => p.id === Number(packageId));
@@ -211,14 +211,14 @@ async function createOrder(user, { packageId, quantity }, req) {
   const base = { code, user_id: user.id, package_id: pkg.id, tokens: pkg.tokens, amount_cents: pkg.price_cents, method: cfg.method };
   let pixCode, mpId = null, expires = null;
   if (cfg.method === 'mercadopago') {
-    const r = await mp.createPix({ order: base, email: user.email, description: `${pkg.tokens} tokens - Giro Premiado` });
+    const r = await mp.createPix({ order: base, email: user.email, description: `${pkg.tokens} coins - Giro Premiado` });
     pixCode = r.qr; mpId = r.id; expires = r.expiresAt;
   } else {
     pixCode = pix.payload({ key: cfg.pixKey, name: cfg.pixName, city: cfg.pixCity, amountCents: pkg.price_cents, txid: code });
   }
   db.prepare(`INSERT INTO orders (code, user_id, package_id, tokens, amount_cents, method, pix_code, mp_payment_id, expires_at, ip)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(code, user.id, pkg.id, pkg.tokens, pkg.price_cents, cfg.method, pixCode, mpId, expires, req.ip);
-  af.logEvent('purchase_created', { req, userId: user.id, detail: `${code} · ${pkg.tokens} tokens · R$ ${(pkg.price_cents / 100).toFixed(2)}` });
+  af.logEvent('purchase_created', { req, userId: user.id, detail: `${code} · ${pkg.tokens} coins · R$ ${(pkg.price_cents / 100).toFixed(2)}` });
   return withQr(db.prepare('SELECT * FROM orders WHERE code = ?').get(code));
 }
 

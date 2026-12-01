@@ -280,7 +280,7 @@ app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
     const result = tx(() => {
       const user = db.prepare('SELECT tokens, blocked FROM users WHERE id = ?').get(req.user.id);
       if (user.blocked) throw fail(403, 'Sua conta está bloqueada.');
-      if (user.tokens < 1) throw fail(400, 'Você não tem tokens para girar.');
+      if (user.tokens < 1) throw fail(400, 'Você não tem coins para girar.');
 
       const prizes = wheelPrizes();
       const total = prizes.reduce((s, p) => s + p.probability, 0);
@@ -293,7 +293,7 @@ app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
 
       // só desconta se ainda houver token (evita saldo negativo com cliques simultâneos)
       const dec = db.prepare('UPDATE users SET tokens = tokens - 1 WHERE id = ? AND tokens > 0').run(req.user.id);
-      if (!dec.changes) throw fail(400, 'Você não tem tokens para girar.');
+      if (!dec.changes) throw fail(400, 'Você não tem coins para girar.');
       if (prize.quantity !== null) db.prepare('UPDATE prizes SET quantity = quantity - 1 WHERE id = ? AND quantity > 0').run(prize.id);
       const code = prize.is_loss ? null : af.redeemCode();
       const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -432,8 +432,8 @@ app.post('/api/admin/users/:id/tokens', (req, res) => {
     const tokens = tx(() => {
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
       if (!user) throw fail(404, 'Usuário não encontrado.');
-      if (amount > 0 && !user.verified) throw fail(400, 'Aprove esta conta antes de dar tokens.');
-      if (amount > 0 && user.blocked) throw fail(400, 'Usuário bloqueado não pode receber tokens.');
+      if (amount > 0 && !user.verified) throw fail(400, 'Aprove esta conta antes de dar coins.');
+      if (amount > 0 && user.blocked) throw fail(400, 'Usuário bloqueado não pode receber coins.');
       // aviso de conta suspeita: precisa confirmar
       const linked = af.linkedCounts()[user.id] || 0;
       if (amount > 0 && linked && !req.body?.force)
