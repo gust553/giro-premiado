@@ -393,8 +393,14 @@
     <div id="signupMsg" class="msg"></div>
 
     <h3>Backup</h3>
-    <p class="hint">Baixa uma cópia completa do banco (jogadores, coins, prêmios, giros e convites). Faça isso com frequência e guarde em lugar seguro: o arquivo tem dados pessoais dos jogadores.</p>
-    <a class="btn primary" href="/api/admin/backup" download>Baixar backup agora</a>
+    <p class="hint">O site faz sozinho uma cópia completa do banco (jogadores, coins, prêmios, giros, compras e convites) <b>todo dia</b> e guarda as 7 mais recentes. Com o armazenamento externo configurado, cada cópia também vai, criptografada, para fora do servidor.</p>
+    <div id="backupStatus" class="backup-status hint">Carregando...</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="backupRun" type="button">Fazer backup agora</button>
+      <a class="btn primary" href="/api/admin/backup" download>Baixar cópia no computador</a>
+    </div>
+    <div id="backupMsg" class="msg"></div>
+    <p class="hint">A cópia baixada tem dados pessoais dos jogadores: guarde em lugar seguro.</p>
   </section>
 
   <!-- Afiliados -->

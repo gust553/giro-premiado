@@ -273,7 +273,7 @@ const EVENT_NAMES = {
   welcome_bonus: ['Bônus de boas-vindas pago', 'ok'], legend_start: ['Roleta Lendária no ar', 'ok'], push_broadcast: ['Notificação enviada', 'ok'], gift_claimed: ['Caixa de presente aberta', 'ok'],
   purchase_paid: ['Compra paga', 'ok'], purchase_rejected: ['Compra recusada', 'bad'], purchase_mismatch: ['Pagamento não confere', 'bad'],
   mp_webhook_invalid: ['Aviso falso do Mercado Pago', 'bad'],
-  admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
+  admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup feito/baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
   referral_review: ['Convite suspeito (em análise)', 'wait'], referral_approved: ['Convite aprovado', 'ok'],
   referral_rejected: ['Convite recusado', 'bad'],
   auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
@@ -399,7 +399,26 @@ async function loadSignup() {
   const cfg = await api('/api/admin/settings');
   $('#pidToggle').checked = cfg.require_platform_id;
   $('#approvalToggle').checked = cfg.require_approval;
+  loadBackupStatus();
 }
+async function loadBackupStatus() {
+  const s = await api('/api/admin/backup/status');
+  const last = s.last ? `Último backup: <b>${fmtDate(s.last.at.slice(0, 19).replace('T', ' '))}</b> (${(s.last.size / 1024).toFixed(0)} KB)` : 'Nenhum backup ainda (o primeiro sai 1 minuto depois de o site ligar).';
+  const ext = !s.offsiteConfigured
+    ? '<span class="badge wait">Cópia externa desligada</span> Configure o armazenamento externo (veja o guia no README) para não depender só do servidor.'
+    : s.last?.offsite === 'enviado' ? `<span class="badge ok">Cópia externa OK</span> enviada criptografada para ${esc(s.offsiteHost)}`
+    : `<span class="badge bad">Cópia externa com problema</span> ${esc(s.last?.offsite || 'aguardando o primeiro envio')}`;
+  $('#backupStatus').innerHTML = `${last}<br>${ext}<br>${s.local.length} cópia(s) guardada(s) no servidor.`;
+}
+$('#backupRun').onclick = async () => {
+  $('#backupRun').disabled = true; $('#backupMsg').className = 'msg'; $('#backupMsg').textContent = 'Fazendo backup...';
+  try {
+    const r = await api('/api/admin/backup/run', { method: 'POST' });
+    $('#backupMsg').className = 'msg ok'; $('#backupMsg').textContent = `Backup feito (${(r.size / 1024).toFixed(0)} KB). Cópia externa: ${r.offsite}.`;
+    loadBackupStatus();
+  } catch (err) { $('#backupMsg').className = 'msg err'; $('#backupMsg').textContent = err.message; }
+  $('#backupRun').disabled = false;
+};
 $('#approvalToggle').onchange = async e => {
   try {
     const r = await api('/api/admin/settings/signup', { method: 'PUT', body: { require_approval: e.target.checked } });

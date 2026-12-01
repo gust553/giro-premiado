@@ -19,6 +19,7 @@ const events = require('./events');
 const push = require('./push');
 const limits = require('./limits');
 const mp = require('./mercadopago');
+const backup = require('./backup');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -773,6 +774,13 @@ app.patch('/api/admin/spins/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// backup automático (diário, com cópia externa criptografada opcional)
+app.get('/api/admin/backup/status', (req, res) => res.json(backup.status()));
+app.post('/api/admin/backup/run', af.limit('admin_backup_run', 6, 3600_000), async (req, res) => {
+  try { const r = await backup.runBackup('manual'); af.logEvent('admin_backup', { req, detail: `manual · externo: ${r.offsite}` }); res.json(r); }
+  catch (e) { console.error(e); res.status(500).json({ error: 'Não foi possível fazer o backup: ' + e.message }); }
+});
+
 // backup: baixa uma cópia completa do banco de dados
 app.get('/api/admin/backup', (req, res) => {
   const os = require('os');
@@ -803,6 +811,7 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Erro inesperado.' });
 });
 
+backup.start();
 const server = app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));
 
 // desligamento limpo quando a hospedagem reinicia o site (não corrompe o banco)

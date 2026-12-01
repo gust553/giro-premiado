@@ -156,38 +156,63 @@ A aba **🛡️ Antifraude** mostra contas ligadas (mesmo aparelho ou mesma rede
 
 Todos os limites podem ser ajustados no `.env` (veja `.env.example`). Se o site ficar atrás de proxy ou CDN (Cloudflare, Nginx, Railway, Render), defina `TRUST_PROXY=1`, senão todos os jogadores aparecem com o mesmo IP.
 
-## Publicar na internet
+## Publicar na internet (sempre no ar, sem perder dados)
 
-O projeto já vem pronto para **Railway** ou **Render** (arquivos `railway.json`, `render.yaml` e `Dockerfile`). Os dois exigem um plano pago com **disco permanente**: sem disco, todos os cadastros são apagados a cada atualização.
+**Recomendado: Railway, plano Hobby (cerca de US$ 5/mês)** + backup externo grátis no **Cloudflare R2**.
+- O site fica ligado 24 h (planos pagos não "dormem").
+- Os dados ficam num **volume** (disco permanente): atualizações e reinícios não apagam nada.
+- HTTPS automático. Cada `git push` na `main` publica a versão nova sozinho.
+
+> Planos **grátis** (Render Free e parecidos) não servem para o site de verdade: dormem depois de alguns minutos sem visita
+> e **não têm disco permanente**, então todos os cadastros somem quando o site reinicia.
 
 ### Variáveis obrigatórias
 
 | Variável | Valor |
 |---|---|
 | `NODE_ENV` | `production` |
-| `TRUST_PROXY` | `1` |
+| `TRUST_PROXY` | `1` (sem isso, todos os jogadores parecem ter o mesmo IP e o antifraude bloqueia gente honesta) |
 | `DB_PATH` | `/data/giro.db` |
-| `JWT_SECRET` | texto aleatório com 64+ caracteres (gere em https://www.random.org/strings ou com `openssl rand -hex 32`) |
+| `JWT_SECRET` | texto aleatório com 64+ caracteres (`openssl rand -hex 32`) |
 | `ADMIN_USER` | seu usuário do painel |
 | `ADMIN_PASSWORD` | senha forte, 12+ caracteres |
 
-### Railway (cerca de US$ 5/mês)
-1. Em https://railway.com, entre com o GitHub → **New Project** → **Deploy from GitHub repo** → `giro-premiado`.
-2. No serviço criado: **Variables** → adicione as variáveis da tabela.
-3. Clique com o botão direito no serviço → **Attach volume** → caminho `/data`.
-4. **Settings → Networking → Generate Domain** para ganhar o endereço `.up.railway.app` (ou conecte seu domínio).
+### Passo a passo na Railway
+1. Em https://railway.com, entre com o GitHub e assine o plano **Hobby**.
+2. **New Project → Deploy from GitHub repo →** `giro-premiado`.
+3. No serviço: **Variables** → adicione as variáveis da tabela (e as do backup, abaixo).
+4. Clique com o botão direito no serviço → **Attach volume** → caminho **`/data`**. (Sem isso os dados se perdem!)
+5. **Settings → Networking → Generate Domain** (endereço `.up.railway.app`) ou **Custom Domain** para o seu domínio.
 
-### Render (cerca de US$ 7/mês + disco)
-1. Em https://render.com, entre com o GitHub → **New + → Blueprint** → `giro-premiado`.
-2. O Render lê o `render.yaml`, cria o disco em `/data`, gera o `JWT_SECRET` e pede `ADMIN_USER` e `ADMIN_PASSWORD`.
-3. Clique em **Apply**. O endereço `.onrender.com` aparece no painel.
+**Alternativa: Render** (plano pago + disco permanente de US$ 0,25/GB): **New + → Blueprint →** `giro-premiado`. O `render.yaml` já cria o disco em `/data`. Confira o preço atual do plano em render.com/pricing.
+
+### Backup automático (já vem no site)
+- **Todo dia** o site guarda sozinho uma cópia completa do banco no próprio disco (as 7 mais novas).
+- **Cópia fora do servidor (muito recomendado):** se a hospedagem inteira der problema, nada se perde. Cada cópia vai
+  **criptografada** (só abre com a sua senha) para um armazenamento compatível com S3. O Cloudflare R2 dá 10 GB grátis:
+  1. Crie uma conta em https://dash.cloudflare.com → **R2** → **Create bucket** (ex.: `giro-backups`).
+  2. **R2 → Manage API tokens → Create API token** com permissão *Object Read & Write* só nesse bucket.
+  3. Na Railway, adicione as variáveis:
+
+| Variável | Valor |
+|---|---|
+| `BACKUP_S3_ENDPOINT` | `https://<ID-DA-CONTA>.r2.cloudflarestorage.com` (aparece na página do token) |
+| `BACKUP_S3_BUCKET` | `giro-backups` |
+| `BACKUP_S3_ACCESS_KEY` | *Access Key ID* do token |
+| `BACKUP_S3_SECRET_KEY` | *Secret Access Key* do token |
+| `BACKUP_PASSWORD` | uma senha longa só sua (**anote num lugar seguro**: sem ela o backup não abre) |
+
+  No R2 ficam 7 arquivos diários (um por dia da semana) + 1 por mês. O painel admin (**⚙️ Configurações**) mostra se a
+  cópia externa está **OK** e tem o botão **Fazer backup agora**.
+
+**Restaurar** (se um dia precisar): baixe o arquivo no R2 (ex.: `diario-segunda.db.gz.enc`) e rode
+`node restore-backup.js diario-segunda.db.gz.enc` (pede a `BACKUP_PASSWORD`). Sai um arquivo `.db` normal: pare o site,
+coloque-o no lugar do banco (`/data/giro.db`) e ligue de novo.
 
 ### Depois de publicar
 1. Abra `https://SEU-ENDERECO/admin` e ative o Google Authenticator.
-2. Em **⚙️ Configurações**, baixe um backup para testar.
+2. Em **⚙️ Configurações**, clique em **Fazer backup agora** e confira que a cópia externa aparece **OK**.
 3. Cadastre os prêmios, o canal de resgate e o modo de afiliados.
+4. (Opcional) Cadastre `https://SEU-ENDERECO/healthz` no UptimeRobot (grátis) para receber um e-mail se o site cair.
 
-Cada `git push` na branch `main` publica a nova versão sozinho. O site responde em `/healthz` para a hospedagem saber se está no ar.
-
-### Backup
-No admin, **⚙️ Configurações → Baixar backup agora** gera uma cópia completa do banco. Faça com frequência: o arquivo tem dados pessoais dos jogadores, então guarde em lugar seguro.
+O site responde em `/healthz` para a hospedagem saber se está no ar e reinicia sozinho em caso de falha.
