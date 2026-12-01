@@ -21,6 +21,7 @@ const limits = require('./limits');
 const mp = require('./mercadopago');
 const backup = require('./backup');
 const activity = require('./activity');
+const codes = require('./codes');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -173,7 +174,7 @@ function publicUser(u) {
 // kind: 'normal' (roleta de sempre) ou 'legendary' (Roleta Lendária)
 function wheelPrizes(kind = 'normal') {
   return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big FROM prizes
-    WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) AND wheel = ? ORDER BY id`).all(kind);
+    WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) AND wheel = ? ORDER BY sort, id`).all(kind);
 }
 const publicPrize = p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss });
 
@@ -408,6 +409,22 @@ app.post('/api/push/subscribe', af.limit('push_sub', 20, 3600_000), requireUser,
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.post('/api/push/unsubscribe', requireUser, (req, res) => { push.unsubscribe(req.body?.endpoint, req.user.id); res.json({ ok: true }); });
+
+// código de resgate de coins (o admin cria; o jogador coleta pelo menu)
+// (por rede o limite é folgado: na rede do celular muita gente sai pelo mesmo IP; o limite apertado é por conta)
+app.post('/api/codes/redeem', af.limit('code_redeem', 60, 600_000), requireUser, (req, res) => {
+  if (!af.hit('code_user:' + req.user.id, 12, 600_000))   // também por conta (não dá para adivinhar códigos trocando de rede)
+    return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' });
+  try {
+    const r = codes.redeem(req.user, req.body?.code);
+    activity.add('code_redeemed', { link: 'bonus', title: `🎟️ ${req.user.name} coletou o código ${r.code} (+${r.coins} coins)`,
+      body: r.uses >= r.max ? `Último uso: o código ${r.code} esgotou (${r.uses}/${r.max}).` : `Usos: ${r.uses}/${r.max}.` });
+    res.json(r);
+  } catch (e) {
+    if (e.status === 404) af.logEvent('code_invalid', { req, userId: req.user.id, detail: String(req.body?.code || '').slice(0, 30) });
+    res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao coletar o código.' });
+  }
+});
 
 // limite de gastos do jogador
 app.get('/api/limits', requireUser, (req, res) => res.json(limits.status(req.user.id)));
@@ -708,14 +725,15 @@ function validPrize(b) {
 }
 
 app.get('/api/admin/prizes', (req, res) => {
-  res.json(db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM spins s WHERE s.prize_id = p.id) AS won FROM prizes p ORDER BY p.id`).all());
+  res.json(db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM spins s WHERE s.prize_id = p.id) AS won FROM prizes p ORDER BY p.wheel = 'legendary', p.sort, p.id`).all());
 });
 
 app.post('/api/admin/prizes', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
-  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big);
+  const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 s FROM prizes').get().s;   // entra no fim da roleta
+  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, sort);
   res.json({ ok: true });
 });
 
@@ -725,6 +743,23 @@ app.put('/api/admin/prizes/:id', (req, res) => {
   const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=?, wheel=?, big=? WHERE id=?')
     .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, req.params.id);
   if (!r.changes) return res.status(404).json({ error: 'Prêmio não encontrado.' });
+  res.json({ ok: true });
+});
+
+// muda a posição do prêmio na roleta (↑ = uma fatia antes, ↓ = uma fatia depois), dentro da mesma roleta
+app.post('/api/admin/prizes/:id/move', (req, res) => {
+  const dir = Number(req.body?.dir);
+  if (dir !== -1 && dir !== 1) return res.status(400).json({ error: 'Direção inválida.' });
+  const moved = tx(() => {
+    const p = db.prepare('SELECT id, wheel FROM prizes WHERE id = ?').get(req.params.id);
+    if (!p) return null;
+    const list = db.prepare('SELECT id FROM prizes WHERE wheel = ? ORDER BY sort, id').all(p.wheel).map(r => r.id);
+    const i = list.indexOf(p.id), j = i + dir;
+    if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((id, n) => db.prepare('UPDATE prizes SET sort = ? WHERE id = ?').run(n + 1, id));   // renumera 1, 2, 3...
+    return true;
+  });
+  if (!moved) return res.status(404).json({ error: 'Prêmio não encontrado.' });
   res.json({ ok: true });
 });
 
@@ -786,6 +821,14 @@ app.patch('/api/admin/spins/:id', (req, res) => {
   db.prepare('UPDATE spins SET delivered = ? WHERE id = ?').run(req.body?.delivered ? 1 : 0, req.params.id);
   res.json({ ok: true });
 });
+
+// códigos de resgate de coins
+const codeRoute = fn => (req, res) => { try { res.json(fn(req)); } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro inesperado.' }); } };
+app.get('/api/admin/codes', codeRoute(() => codes.list()));
+app.post('/api/admin/codes', codeRoute(req => codes.create(req.body || {})));
+app.patch('/api/admin/codes/:id', codeRoute(req => ({ ok: codes.setActive(Number(req.params.id), !!req.body?.active) })));
+app.delete('/api/admin/codes/:id', codeRoute(req => codes.remove(Number(req.params.id))));
+app.get('/api/admin/codes/:id/users', codeRoute(req => codes.usersOf(Number(req.params.id))));
 
 // central de atividades e avisos no celular do admin
 app.get('/api/admin/activity', (req, res) => res.json(activity.list(Number(req.query.after) || 0)));

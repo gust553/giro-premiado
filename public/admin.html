@@ -116,11 +116,18 @@
     </div>
     <div class="card">
       <div class="table-wrap"><table>
-        <thead><tr><th>Prêmio</th><th>Estoque</th><th>Probabilidade</th><th>Chance real</th><th>Já saiu</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Ordem</th><th>Prêmio</th><th>Estoque</th><th>Probabilidade</th><th>Chance real</th><th>Já saiu</th><th>Status</th><th></th></tr></thead>
         <tbody id="prizesBody"></tbody>
       </table></div>
       <div class="prob-total" id="probTotal"></div>
       <div class="hint">A "chance real" considera só os prêmios ativos e com estoque. Quando um prêmio esgota, ele sai da roleta e as chances dos outros são redistribuídas.</div>
+    </div>
+    <div class="card pv-card">
+      <div class="pv-head"><h3 style="margin:0">Como a roleta fica para o jogador</h3>
+        <div class="row" id="pvSwitch"><button class="btn sm primary" data-pv="normal" type="button">Roleta normal</button><button class="btn sm" data-pv="legendary" type="button">Lendária</button></div></div>
+      <div class="pv-wheel"><canvas id="pvWheel" width="640" height="640"></canvas><span class="pv-pointer" aria-hidden="true"></span></div>
+      <p class="hint" style="text-align:center">As fatias seguem a <b>ordem</b> da lista: a 1ª começa no ponteiro (no topo) e as outras vêm em sequência, no sentido horário.
+        Use <b>↑ ↓</b> para mudar a posição. Prêmios inativos ou esgotados não aparecem.</p>
     </div>
   </section>
 
@@ -309,6 +316,23 @@
   <!-- Bônus -->
   <section data-panel="bonus" class="hidden">
     <div class="stats" id="bonusStats"></div>
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">Códigos de coins</h3>
+      <p class="hint">Crie um código (ex.: <b>NATAL10</b>) para divulgar no Instagram, WhatsApp ou grupo. O jogador coleta pelo menu ☰ → <b>Coletar código</b>.
+        Cada jogador coleta cada código uma vez, e só contas aprovadas.</p>
+      <form id="codeForm2" class="grid-form">
+        <div><label>Código <small class="hint">(vazio = gera sozinho)</small></label><input name="code" maxlength="20" placeholder="Ex.: NATAL10" autocomplete="off" style="text-transform:uppercase"></div>
+        <div><label>Coins que dá</label><input name="coins" type="number" min="1" max="10000" required placeholder="Ex.: 10"></div>
+        <div><label>Quantos jogadores podem coletar</label><input name="maxUses" type="number" min="1" max="100000" required placeholder="Ex.: 50"></div>
+        <div><label>Validade em dias <small class="hint">(opcional)</small></label><input name="days" type="number" min="1" max="365" placeholder="sem validade"></div>
+        <div><button class="btn primary" type="submit">Criar código</button></div>
+      </form>
+      <div id="codeMsg" class="msg"></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Código</th><th>Coins</th><th>Coletados</th><th>Validade</th><th>Situação</th><th></th></tr></thead>
+        <tbody id="codesBody"></tbody>
+      </table></div>
+    </div>
     <form id="bonusForm">
       <div class="card" style="margin-bottom:16px">
         <h3 style="margin-top:0">Bônus de boas-vindas</h3>
@@ -507,6 +531,7 @@
   </section>
 </main>
 
+<script src="/wheel.js"></script>
 <script src="/announce.js"></script>
 <script src="/admin.js"></script>
 </body>

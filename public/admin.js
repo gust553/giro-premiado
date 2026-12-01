@@ -234,18 +234,32 @@ $('#usersBody').onclick = async e => {
 };
 
 // ---------- prêmios ----------
+// prévia da roleta: desenhada com o mesmo código da roleta dos jogadores
+let pvWheel = null, pvKind = 'normal';
+function paintPreview() {
+  if (typeof Wheel === 'undefined') return;
+  if (!pvWheel) { pvWheel = new Wheel($('#pvWheel')); pvWheel.mode = 'preview'; }   // parada (sem o giro lento)
+  const live = prizes.filter(p => p.wheel === pvKind && p.active && p.probability > 0 && (p.quantity === null || p.quantity > 0));
+  pvWheel.angle = 0; pvWheel.setVariant(pvKind); pvWheel.setPrizes(live.map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })));
+  document.querySelectorAll('#pvSwitch [data-pv]').forEach(b => b.classList.toggle('primary', b.dataset.pv === pvKind));
+}
+$('#pvSwitch').onclick = e => { const b = e.target.closest('[data-pv]'); if (!b) return; pvKind = b.dataset.pv; paintPreview(); };
+
 async function loadPrizes() {
   prizes = await api('/api/admin/prizes');
   const live = prizes.filter(p => p.active && p.probability > 0 && (p.quantity === null || p.quantity > 0));
   // cada roleta (normal e Lendária) tem as próprias chances
   const liveTotal = w => live.filter(p => p.wheel === w).reduce((s, p) => s + p.probability, 0);
+  const pos = {}, count = w => prizes.filter(p => p.wheel === w).length;
   $('#prizesBody').innerHTML = prizes.map(p => {
     const isLive = live.includes(p), tot = liveTotal(p.wheel);
+    const n = pos[p.wheel] = (pos[p.wheel] || 0) + 1;
     const real = isLive && tot ? (p.probability / tot * 100).toFixed(2) + '%' : '—';
     const status = !p.active ? '<span class="badge bad">Inativo</span>'
       : p.quantity === 0 ? '<span class="badge wait">Esgotado</span>'
       : p.probability <= 0 ? '<span class="badge wait">0% chance</span>' : '<span class="badge ok">Na roleta</span>';
     return `<tr data-id="${p.id}">
+      <td><div class="order-cell"><b>${n}º</b><button class="btn sm" data-act="up" ${n === 1 ? 'disabled' : ''} title="Uma fatia antes" aria-label="Subir">↑</button><button class="btn sm" data-act="down" ${n === count(p.wheel) ? 'disabled' : ''} title="Uma fatia depois" aria-label="Descer">↓</button></div></td>
       <td><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${p.is_loss ? ' <small class="hint">(não ganhou)</small>' : ''}
         ${p.wheel === 'legendary' ? ' <span class="badge legend">Lendária</span>' : ''}${p.big ? ' <span class="badge wait">BIG WIN</span>' : ''}</td>
       <td>${p.quantity === null ? '∞ ilimitado' : p.quantity}</td>
@@ -255,7 +269,8 @@ async function loadPrizes() {
       <td>${status}</td>
       <td><div class="row"><button class="btn sm" data-act="edit">Editar</button><button class="btn sm danger" data-act="del">Excluir</button></div></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="7" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
+  paintPreview();
 
   const sumLine = (w, label) => {
     const total = prizes.filter(p => p.active && p.wheel === w).reduce((s, p) => s + p.probability, 0);
@@ -287,6 +302,11 @@ $('#prizeForm').onsubmit = async e => {
 $('#prizesBody').onclick = async e => {
   const btn = e.target.closest('button[data-act]'); if (!btn) return;
   const p = prizes.find(x => x.id == btn.closest('tr').dataset.id);
+  if (btn.dataset.act === 'up' || btn.dataset.act === 'down') {
+    btn.disabled = true;
+    try { await api(`/api/admin/prizes/${p.id}/move`, { method: 'POST', body: { dir: btn.dataset.act === 'up' ? -1 : 1 } }); } catch (err) { alert(err.message); }
+    return loadPrizes();
+  }
   if (btn.dataset.act === 'edit') {
     const f = $('#prizeForm');
     f.id.value = p.id; f.name.value = p.name; f.quantity.value = p.quantity ?? ''; f.probability.value = p.probability;
@@ -378,6 +398,7 @@ const EVENT_NAMES = {
   admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup feito/baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
   referral_review: ['Convite suspeito (em análise)', 'wait'], referral_approved: ['Convite aprovado', 'ok'],
   referral_rejected: ['Convite recusado', 'bad'],
+  code_invalid: ['Código de coins errado', 'wait'],
   auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
   user_blocked: ['Usuário bloqueado', 'wait'], user_unblocked: ['Usuário desbloqueado', 'ok'],
 };
@@ -905,7 +926,43 @@ $('#annSave').onclick = async () => {
 
 // ---------- bônus ----------
 const GIFT_FIELDS = ['giftMin', 'giftMax', 'giftChance', 'giftEveryMin', 'giftPerDay', 'giftBudget', 'giftExpireMin'];
+// ---------- códigos de coins ----------
+async function loadCodes() {
+  const list = await api('/api/admin/codes');
+  $('#codesBody').innerHTML = list.map(c => {
+    const full = c.uses >= c.max_uses;
+    const st = !c.active ? '<span class="badge bad">Desativado</span>' : c.expired ? '<span class="badge wait">Vencido</span>'
+      : full ? '<span class="badge wait">Esgotado</span>' : '<span class="badge ok">Ativo</span>';
+    return `<tr data-id="${c.id}" data-code="${escA(c.code)}" data-active="${c.active}">
+      <td><code><b>${esc(c.code)}</b></code></td><td><b>${c.coins}</b></td>
+      <td>${c.uses} / ${c.max_uses}${c.uses ? ` <button class="link-btn inline" data-code-act="who" type="button">quem coletou</button>` : ''}</td>
+      <td>${c.expires_at ? 'até ' + fmtDate(c.expires_at) : 'sem validade'}</td><td>${st}</td>
+      <td><div class="row"><button class="btn sm" data-code-act="copy" type="button">Copiar</button>
+        <button class="btn sm" data-code-act="toggle" type="button">${c.active ? 'Desativar' : 'Ativar'}</button>
+        <button class="btn sm danger" data-code-act="del" type="button">Excluir</button></div></td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="hint">Nenhum código ainda.</td></tr>';
+}
+$('#codeForm2').onsubmit = async e => {
+  e.preventDefault(); const f = e.target, msg = $('#codeMsg');
+  try {
+    const c = await api('/api/admin/codes', { method: 'POST', body: { code: f.code.value, coins: Number(f.coins.value), maxUses: Number(f.maxUses.value), days: f.days.value } });
+    msg.className = 'msg ok'; msg.textContent = `Código ${c.code} criado: ${c.coins} coins para até ${c.max_uses} jogador(es).`; f.reset(); loadCodes();
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+};
+$('#codesBody').onclick = async e => {
+  const b = e.target.closest('[data-code-act]'); if (!b) return;
+  const tr = b.closest('tr'), id = tr.dataset.id, code = tr.dataset.code, act = b.dataset.codeAct;
+  try {
+    if (act === 'copy') { try { await navigator.clipboard.writeText(code); } catch {} b.textContent = 'Copiado!'; setTimeout(() => b.textContent = 'Copiar', 1500); return; }
+    if (act === 'who') { const u = await api(`/api/admin/codes/${id}/users`); return alert(`Quem coletou ${code}:\n\n` + u.map(x => `• ${x.name} (${x.email}) · ${fmtDate(x.created_at)}`).join('\n')); }
+    if (act === 'toggle') await api(`/api/admin/codes/${id}`, { method: 'PATCH', body: { active: tr.dataset.active !== '1' } });
+    if (act === 'del') { if (!confirm(`Excluir o código ${code}?`)) return; const r = await api(`/api/admin/codes/${id}`, { method: 'DELETE' }); if (r.deactivated) alert('Esse código já foi coletado, então ele foi só desativado (o histórico fica guardado).'); }
+    loadCodes();
+  } catch (err) { alert(err.message); }
+};
+
 async function loadBonus() {
+  loadCodes();
   const d = await api('/api/admin/bonus'), c = d.config, f = $('#bonusForm'), st = d.stats;
   f.welcomeAmount.value = c.welcomeAmount; f.welcomeMode.value = c.welcomeMode; f.giftEnabled.checked = c.giftEnabled;
   GIFT_FIELDS.forEach(k => f[k].value = c[k]);

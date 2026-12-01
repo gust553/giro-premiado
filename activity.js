@@ -29,6 +29,7 @@ const TYPES = {
   signup: { label: 'Novo cadastro' },
   referral: { label: 'Convite suspeito em análise' },
   security: { label: 'Alertas de segurança' },
+  code_redeemed: { label: 'Código de coins coletado' },
 };
 
 function prefs() {

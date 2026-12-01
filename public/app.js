@@ -80,6 +80,27 @@ const stampForm = () => { if (!$('#registerForm').ts.value) $('#registerForm').t
 $('#registerForm').addEventListener('focusin', stampForm);
 document.querySelector('[data-tab=register]').addEventListener('click', stampForm);
 
+// ---------- código de coins ----------
+$('#mCode').onclick = () => {
+  toggleMenu(false);
+  $('#codeAsk').classList.remove('hidden'); $('#codeDone').classList.add('hidden');
+  $('#codeRedeemForm').reset(); $('#codeRedeemMsg').textContent = ''; $('#codeRedeemMsg').className = 'msg';
+  $('#codeModal').classList.remove('hidden'); setTimeout(() => $('#codeInput').focus(), 50);
+};
+$('#codeClose').onclick = () => $('#codeModal').classList.add('hidden');
+$('#codeRedeemForm').onsubmit = async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  try {
+    const r = await api('/api/codes/redeem', { method: 'POST', body: { code: $('#codeInput').value } });
+    $('#codeAsk').classList.add('hidden'); $('#codeDone').classList.remove('hidden');
+    $('#codeDoneTitle').textContent = `+${r.coins} ${r.coins === 1 ? 'coin' : 'coins'}!`;
+    Sfx.init(); Sfx.win(); confetti(3000);
+    me.tokens = r.tokens; show();
+  } catch (err) { $('#codeRedeemMsg').className = 'msg err'; $('#codeRedeemMsg').textContent = err.message; }
+  btn.disabled = false;
+};
+$('#codeSpin').onclick = () => { $('#codeModal').classList.add('hidden'); spin(); };
 $('#mLogout').onclick = () => { toggleMenu(false); $('#logoutBtn').click(); };   // no celular o "Sair" fica no menu
 $('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; giftNow = null; paintGift(); show(); paintMenu(); };
 
@@ -198,6 +219,7 @@ function show() {
   $('#userBar').classList.toggle('hidden', !me);
   $('#logoutBtn').classList.toggle('hidden', !me);
   $('#mLogout').classList.toggle('hidden', !me);
+  $('#mCode').classList.toggle('hidden', !me);
   $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
   document.body.classList.toggle('logged', !!me);
   if (!me) return;
@@ -272,9 +294,10 @@ async function spin() {
     $('#spinMsg').textContent = 'Boa sorte...';
     // suspense: nos últimos segundos a câmera aproxima, as luzes param e o coração acelera
     let suspense = false;
-    const SPIN_MS = 7800;
+    const SPIN_MS = 7800, SUSPENSE_AT = 1500;
     await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id), SPIN_MS, t => {
-      if (!suspense && t >= 0.5) { suspense = true; Suspense.start(SPIN_MS * (1 - t)); }
+      // suspense começa 1,5 s depois do toque, com a roleta ainda rápida, e acelera até ela parar
+      if (!suspense && t >= SUSPENSE_AT / SPIN_MS) { suspense = true; Suspense.start(SPIN_MS * (1 - t)); }
     });
     Suspense.stop();
     document.body.classList.remove('is-spinning');

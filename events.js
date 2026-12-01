@@ -7,6 +7,8 @@ const { db, getSetting, setSetting } = require('./db');
   const cols = db.prepare('PRAGMA table_info(prizes)').all().map(c => c.name);
   if (!cols.includes('wheel')) db.exec("ALTER TABLE prizes ADD COLUMN wheel TEXT NOT NULL DEFAULT 'normal'"); // normal | legendary
   if (!cols.includes('big')) db.exec('ALTER TABLE prizes ADD COLUMN big INTEGER NOT NULL DEFAULT 0');           // 1 = comemoração BIG WIN
+  // ordem das fatias na roleta (sentido horário a partir do ponteiro); bancos antigos mantêm a ordem de cadastro
+  if (!cols.includes('sort')) { db.exec('ALTER TABLE prizes ADD COLUMN sort INTEGER NOT NULL DEFAULT 0'); db.exec('UPDATE prizes SET sort = id'); }
   const scols = db.prepare('PRAGMA table_info(spins)').all().map(c => c.name);
   if (!scols.includes('legendary')) db.exec('ALTER TABLE spins ADD COLUMN legendary INTEGER NOT NULL DEFAULT 0');
 }
