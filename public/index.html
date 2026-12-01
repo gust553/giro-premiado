@@ -2,181 +2,268 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07070b">
 <title>Giro Premiado</title>
+<meta name="description" content="Gire a roleta e concorra a prêmios reais.">
+<link rel="preload" href="/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="play">
-<div class="bg-glow"></div>
-<div class="stars" aria-hidden="true"></div>
+<!-- ícones (desenho vetorial, sem emojis) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe7a8"/><stop offset=".5" stop-color="#f2c46d"/><stop offset="1" stop-color="#c98a1f"/></linearGradient>
+  </defs>
+  <symbol id="i-logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="url(#g-gold)" stroke-width="2.5"/><path d="M16 16 16 4.5A11.5 11.5 0 0 1 26 10.3Z" fill="url(#g-gold)"/><path d="M16 16 26 21.7A11.5 11.5 0 0 1 16 27.5Z" fill="url(#g-gold)" opacity=".75"/><path d="M16 16 6 21.7A11.5 11.5 0 0 1 6 10.3Z" fill="url(#g-gold)" opacity=".5"/><circle cx="16" cy="16" r="3.2" fill="#07070b" stroke="url(#g-gold)" stroke-width="1.6"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="url(#g-gold)"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#8a5a0c" stroke-opacity=".55" stroke-width="1.4"/><path d="M12 8.2 13.1 10.6 15.7 10.9 13.8 12.7 14.3 15.3 12 14 9.7 15.3 10.2 12.7 8.3 10.9 10.9 10.6Z" fill="#8a5a0c" fill-opacity=".7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2C7.9 18.8 7 20.2 7 22M14 14.7V17c0 .6.5 1 1 1.2 1.1.6 2 2 2 3.8M18 2H6v7a6 6 0 0 0 12 0z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4zM22 2 11 13"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-frown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M16 16s-1.5-2-4-2-4 2-4 2M9 9h.01M15 9h.01"/></symbol>
+</svg>
+
+<div class="backdrop" aria-hidden="true"></div>
 
 <header class="top">
-  <div class="brand">🎡 Giro <span>Premiado</span></div>
-  <div class="row">
-    <button class="icon-btn" id="muteBtn" title="Som">🔊</button>
-    <div id="userBar" class="row hidden">
-      <div class="token-chip" title="Seus tokens"><span class="coin">🪙</span><b id="tokenChip">0</b><button class="plus-btn hidden" id="buyBtn" title="Comprar tokens" aria-label="Comprar tokens">+</button></div>
-      <button class="btn ghost sm" id="logoutBtn">Sair</button>
+  <div class="top-inner">
+    <a class="brand" href="/" aria-label="Giro Premiado">
+      <svg class="brand-mark"><use href="#i-logo"/></svg>
+      <span class="brand-name">Giro <span>Premiado</span></span>
+    </a>
+    <div class="top-actions">
+      <div id="userBar" class="top-actions hidden">
+        <div class="balance" title="Seu saldo de giros">
+          <svg class="i coin"><use href="#i-coin"/></svg>
+          <b id="tokenChip">0</b>
+          <button class="balance-plus hidden" id="buyBtn" title="Comprar giros" aria-label="Comprar giros"><svg class="i"><use href="#i-plus"/></svg></button>
+        </div>
+      </div>
+      <button class="icon-btn" id="muteBtn" title="Som" aria-label="Som"><svg class="i"><use href="#i-sound"/></svg></button>
+      <button class="icon-btn hidden" id="logoutBtn" title="Sair" aria-label="Sair"><svg class="i"><use href="#i-logout"/></svg></button>
     </div>
   </div>
 </header>
 
-<div class="ticker hidden" id="ticker"><div class="ticker-track" id="tickerTrack"></div></div>
+<div class="ticker hidden" id="ticker">
+  <span class="live"><i></i>AO VIVO</span>
+  <div class="ticker-mask"><div class="ticker-track" id="tickerTrack"></div></div>
+</div>
 
-<!-- Login / cadastro -->
-<section id="authView" class="auth-layout hidden">
-  <div class="auth-hero">
-    <h1 class="shine-title">Gire e <span>Ganhe!</span></h1>
-    <p>Cadastre-se, receba tokens participando das brincadeiras e concorra a prêmios de verdade.</p>
-    <div class="mini-wheel"><canvas id="miniWheel" width="600" height="600"></canvas></div>
+<!-- Entrada / cadastro -->
+<section id="authView" class="hero hidden">
+  <div class="hero-copy">
+    <span class="eyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Prêmios reais toda semana</span>
+    <h1 class="hero-title">Gire a roleta.<br><span class="gold-text">Ganhe prêmios.</span></h1>
+    <p class="hero-sub">Crie sua conta em segundos, receba seus giros e descubra o que a sorte reservou para você.</p>
   </div>
-  <div class="card auth">
-    <div class="tabs">
-      <button data-tab="login" class="active">Entrar</button>
-      <button data-tab="register">Cadastrar</button>
+
+  <div class="hero-wheel" aria-hidden="true">
+    <div class="wheel-glow"></div>
+    <div class="mini-wheel"><canvas id="miniWheel" width="720" height="720"></canvas></div>
+  </div>
+
+    <ul class="features">
+      <li><span class="feat-ic"><svg class="i"><use href="#i-shield"/></svg></span><div><b>Sorteio seguro</b><small>Resultado definido no servidor</small></div></li>
+      <li><span class="feat-ic"><svg class="i"><use href="#i-zap"/></svg></span><div><b>Na hora</b><small>Gire e veja o resultado na tela</small></div></li>
+      <li><span class="feat-ic"><svg class="i"><use href="#i-trophy"/></svg></span><div><b>Ganhadores reais</b><small>Acompanhe ao vivo</small></div></li>
+    </ul>
+
+  <div class="card auth-card">
+    <div class="tabs" role="tablist">
+      <button data-tab="login" class="active" role="tab">Entrar</button>
+      <button data-tab="register" role="tab">Criar conta</button>
     </div>
-    <form id="loginForm">
-      <label>E-mail</label><input name="email" type="email" required autocomplete="email">
-      <label>Senha</label><input name="password" type="password" required autocomplete="current-password">
-      <button class="btn primary block">Entrar e girar</button>
+    <form id="loginForm" class="form">
+      <div class="field"><label for="lEmail">E-mail</label><input id="lEmail" name="email" type="email" required autocomplete="email" placeholder="voce@email.com"></div>
+      <div class="field"><label for="lPass">Senha</label><input id="lPass" name="password" type="password" required autocomplete="current-password" placeholder="Sua senha"></div>
+      <button class="btn primary block lg">Entrar e girar</button>
     </form>
-    <form id="registerForm" class="hidden">
-    <div id="refBanner" class="ref-banner hidden">🤝 Você foi convidado por <b id="refName"></b>!</div>
-      <label>Nome</label><input name="name" required maxlength="80" autocomplete="name">
-      <label>E-mail</label><input name="email" type="email" required autocomplete="email">
-      <label>Telefone (com DDD)</label><input name="phone" type="tel" required placeholder="(11) 99999-9999" autocomplete="tel">
-      <div id="pidField" class="hidden"><label>ID da plataforma</label><input name="platform_id" maxlength="64"></div>
-      <label>Senha</label><input name="password" type="password" required minlength="8" autocomplete="new-password">
-      <div class="hint">Mínimo de 8 caracteres.</div>
+    <form id="registerForm" class="form hidden">
+      <div id="refBanner" class="ref-banner hidden"><svg class="i"><use href="#i-users"/></svg><span>Você foi convidado por <b id="refName"></b></span></div>
+      <div class="field"><label for="rName">Nome completo</label><input id="rName" name="name" required maxlength="80" autocomplete="name" placeholder="Seu nome"></div>
+      <div class="field"><label for="rEmail">E-mail</label><input id="rEmail" name="email" type="email" required autocomplete="email" placeholder="voce@email.com"></div>
+      <div class="field"><label for="rPhone">Celular com DDD</label><input id="rPhone" name="phone" type="tel" required placeholder="(11) 99999-9999" autocomplete="tel"></div>
+      <div id="pidField" class="field hidden"><label for="rPid">ID da plataforma</label><input id="rPid" name="platform_id" maxlength="64"></div>
+      <div class="field"><label for="rPass">Senha</label><input id="rPass" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo de 8 caracteres"></div>
       <!-- armadilha para robôs: invisível para pessoas -->
       <div class="hp" aria-hidden="true"><label>Site</label><input name="website" tabindex="-1" autocomplete="off"></div>
       <input type="hidden" name="ts">
-      <button class="btn primary block">Criar conta</button>
+      <button class="btn primary block lg">Criar conta grátis</button>
     </form>
-    <div id="authMsg" class="msg"></div>
+    <div id="authMsg" class="msg" role="alert"></div>
   </div>
 </section>
 
 <!-- Jogo -->
-<main id="gameView" class="wrap game hidden">
-  <div class="stage">
-    <h1 class="shine-title small">Gire e <span>Ganhe!</span></h1>
+<main id="gameView" class="game hidden">
+  <section class="stage">
+    <div class="stage-head">
+      <span class="eyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Roleta Premiada</span>
+      <h1 class="stage-title">Sua próxima <span class="gold-text">grande vitória</span> está a um giro</h1>
+    </div>
     <div class="wheel-wrap" id="wheelWrap">
-      <div class="wheel-halo"></div>
-      <div class="pointer" id="pointer"></div>
-      <canvas id="wheel" width="1000" height="1000"></canvas>
-      <button class="hub" id="hubBtn" aria-label="Girar">GIRAR</button>
+      <div class="wheel-glow"></div>
+      <svg class="pointer" id="pointer" viewBox="0 0 60 78" aria-hidden="true">
+        <defs>
+          <linearGradient id="p-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1c4"/><stop offset=".45" stop-color="#f2c46d"/><stop offset="1" stop-color="#a86b12"/></linearGradient>
+          <radialGradient id="p-gem" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffd1da"/><stop offset=".4" stop-color="#ff3d6e"/><stop offset="1" stop-color="#7a0626"/></radialGradient>
+        </defs>
+        <path d="M30 76 6.5 30A26 26 0 1 1 53.5 30Z" fill="url(#p-body)" stroke="#5a3a06" stroke-opacity=".45" stroke-width="1.5"/>
+        <circle cx="30" cy="25" r="11" fill="url(#p-gem)" stroke="#fff3cf" stroke-opacity=".8" stroke-width="2"/>
+        <ellipse cx="26" cy="21" rx="3.5" ry="2.3" fill="#fff" opacity=".7"/>
+      </svg>
+      <canvas id="wheel" width="1100" height="1100"></canvas>
+      <button class="hub" id="hubBtn" aria-label="Girar"><span>GIRAR</span></button>
     </div>
-    <button class="btn primary spin-btn" id="spinBtn"><span id="spinLabel">🎰 GIRAR AGORA</span><small id="spinSub">usa 1 token</small></button>
-    <div id="spinMsg" class="spin-msg"></div>
-  </div>
+    <button class="spin-btn" id="spinBtn">
+      <span class="spin-shine"></span>
+      <span id="spinLabel">GIRAR AGORA</span>
+      <small id="spinSub">usa 1 giro</small>
+    </button>
+    <div id="spinMsg" class="spin-msg" role="status"></div>
+  </section>
 
-  <aside class="side-col">
-    <div class="card side token-card">
-      <div class="hint">Seus giros disponíveis</div>
-      <div class="token-big"><span class="coin">🪙</span><b id="tokenCount">0</b></div>
-      <div class="hint" id="tokenHint"></div>
-      <button class="btn primary block buy-cta hidden" id="buyBtn2">🛒 Comprar mais giros</button>
+  <aside class="side">
+    <div class="card balance-card">
+      <div class="card-label">Seu saldo</div>
+      <div class="balance-big"><svg class="coin-lg"><use href="#i-coin"/></svg><b id="tokenCount">0</b><span>giros</span></div>
+      <p class="muted small" id="tokenHint"></p>
+      <button class="btn primary block hidden" id="buyBtn2"><svg class="i"><use href="#i-bag"/></svg> Comprar giros</button>
     </div>
-    <div class="card side aff-card hidden" id="affCard">
-      <h3>🤝 Convide e ganhe</h3>
-      <p class="hint aff-lead" id="affLead"></p>
-      <div class="aff-link">
-        <input id="affLink" readonly>
-        <button class="btn sm primary" id="affCopy">Copiar</button>
+
+    <div class="card notice-card hidden" id="verifyBox">
+      <svg class="i"><use href="#i-clock"/></svg>
+      <p>Sua conta está em análise. Assim que for aprovada, você poderá receber giros.<span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar.</span></p>
+    </div>
+
+    <div class="card aff-card hidden" id="affCard">
+      <div class="card-head"><span class="card-ic"><svg class="i"><use href="#i-users"/></svg></span><h3>Convide e ganhe</h3></div>
+      <p class="muted small" id="affLead"></p>
+      <div class="copy-field">
+        <svg class="i"><use href="#i-link"/></svg>
+        <input id="affLink" readonly aria-label="Seu link de convite">
+        <button class="btn sm" id="affCopy">Copiar</button>
       </div>
-      <a class="btn sm whatsapp block-sm" id="affShare" target="_blank" rel="noopener">💬 Enviar convite no WhatsApp</a>
+      <a class="btn whatsapp block sm" id="affShare" target="_blank" rel="noopener"><svg class="i"><use href="#i-chat"/></svg> Convidar pelo WhatsApp</a>
 
       <div id="affBar" class="hidden">
-        <div class="bar-head"><span><b id="barCount">0</b>/10 convites</span><span class="hint" id="barCycles"></span></div>
+        <div class="bar-head"><span><b id="barCount">0</b> de 10 convites</span><span class="muted small" id="barCycles"></span></div>
         <div class="gift-bar" id="giftBar"></div>
-        <div class="hint" id="barNext"></div>
+        <p class="muted small" id="barNext"></p>
       </div>
-
       <div id="affLevels" class="hidden">
         <table class="levels"><thead><tr><th>Nível</th><th>Você ganha</th><th>Pessoas</th></tr></thead><tbody id="levelsBody"></tbody></table>
-        <div class="hint">1º nível = quem você convidou · 2º = quem eles convidaram · e assim por diante.</div>
+        <p class="muted small">1º nível são seus convidados; 2º, os convidados deles, e assim por diante.</p>
       </div>
-
       <div class="aff-earned" id="affEarned"></div>
-      <details class="aff-invited"><summary>Seus convidados (<span id="invCount">0</span>)</summary><ul class="history" id="invList"></ul></details>
+      <details class="disclosure"><summary>Seus convidados (<span id="invCount">0</span>)</summary><ul class="list" id="invList"></ul></details>
     </div>
-    <div class="card side hidden" id="verifyBox">
-      <div class="notice">⏳ Sua conta está em análise. Assim que for aprovada, você poderá receber tokens.<span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar giros.</span></div>
+
+    <div class="card">
+      <div class="card-head"><span class="card-ic"><svg class="i"><use href="#i-trophy"/></svg></span><h3>Prêmios em jogo</h3></div>
+      <div class="prize-list" id="prizeChips"></div>
     </div>
-    <div class="card side">
-      <h3>🏆 Prêmios em jogo</h3>
-      <div class="prize-chips" id="prizeChips"></div>
-    </div>
-    <div class="card side">
-      <h3>Seus giros</h3>
-      <ul class="history" id="history"></ul>
+
+    <div class="card">
+      <div class="card-head"><span class="card-ic"><svg class="i"><use href="#i-history"/></svg></span><h3>Seus giros</h3></div>
+      <ul class="list" id="history"></ul>
     </div>
   </aside>
 </main>
 
-<!-- Resultado -->
-<div id="toast" class="toast hidden"></div>
+<footer class="foot">
+  <span>© Giro Premiado</span><span>Jogue com responsabilidade · Proibido para menores de 18 anos</span>
+</footer>
 
-<!-- Loja de tokens -->
-<div id="shopModal" class="modal hidden">
-  <div class="card shop-card">
-    <button class="shop-close" id="shopClose" aria-label="Fechar">✕</button>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<!-- Loja de giros -->
+<div id="shopModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Comprar giros">
+  <div class="sheet shop-card">
+    <button class="sheet-close" id="shopClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
 
     <div id="shopList">
-      <h2 class="shop-title">🛒 Comprar giros</h2>
-      <p class="hint shop-sub">Escolha um pacote e pague com Pix. Os giros caem na sua conta assim que o pagamento for confirmado.</p>
+      <div class="sheet-head">
+        <span class="sheet-ic"><svg class="i"><use href="#i-bag"/></svg></span>
+        <h2>Comprar giros</h2>
+        <p class="muted">Escolha um pacote e pague com Pix. Os giros entram na sua conta assim que o pagamento é confirmado.</p>
+      </div>
       <div class="pkg-grid" id="pkgGrid"></div>
       <div class="custom-buy hidden" id="customBuy">
-        <div class="custom-head"><b>Outra quantidade</b><span class="hint" id="unitPrice"></span></div>
+        <div class="custom-head"><b>Outra quantidade</b><span class="muted small" id="unitPrice"></span></div>
         <div class="custom-row">
           <button type="button" class="qty-btn" data-step="-1" aria-label="Menos">−</button>
           <input id="customQty" type="number" inputmode="numeric" aria-label="Quantidade de giros">
           <button type="button" class="qty-btn" data-step="1" aria-label="Mais">+</button>
           <button class="btn primary" id="customGo">Comprar <span id="customTotal"></span></button>
         </div>
-        <div class="hint" id="customRange"></div>
+        <p class="muted small" id="customRange"></p>
       </div>
-      <details class="shop-orders" id="shopOrdersBox"><summary>Seus pedidos</summary><ul class="history" id="shopOrders"></ul></details>
+      <details class="disclosure" id="shopOrdersBox"><summary>Seus pedidos</summary><ul class="list" id="shopOrders"></ul></details>
+      <p class="secure-note"><svg class="i"><use href="#i-shield"/></svg> Pagamento via Pix. Nunca pedimos sua senha do banco.</p>
     </div>
 
     <div id="shopPay" class="hidden">
-      <h2 class="shop-title">Pague com Pix</h2>
-      <div class="pay-amount"><b id="payAmount"></b><span id="payTokens"></span></div>
+      <div class="sheet-head">
+        <h2>Pague com Pix</h2>
+        <div class="pay-amount"><b id="payAmount"></b><span id="payTokens"></span></div>
+      </div>
       <div class="qr-box"><img id="payQr" alt="QR Code Pix"></div>
-      <ol class="hint steps">
+      <ol class="steps">
         <li>Abra o app do seu banco e escolha <b>Pix → Ler QR Code</b> ou <b>Pix Copia e Cola</b>.</li>
         <li>Confira o valor e confirme o pagamento.</li>
         <li id="payStep3"></li>
       </ol>
-      <label>Pix Copia e Cola</label>
-      <div class="aff-link"><input id="payCode" readonly><button class="btn sm primary" id="payCopy">Copiar</button></div>
+      <div class="field"><label>Pix Copia e Cola</label>
+        <div class="copy-field"><input id="payCode" readonly aria-label="Código Pix"><button class="btn sm primary" id="payCopy">Copiar</button></div>
+      </div>
       <div class="pay-status" id="payStatus"></div>
-      <button class="btn primary block hidden" id="payClaim">✅ Já paguei</button>
+      <button class="btn primary block hidden" id="payClaim"><svg class="i"><use href="#i-check"/></svg> Já paguei</button>
       <button class="btn ghost block" id="payBack">Voltar aos pacotes</button>
-      <div class="hint pay-ref">Pedido <b id="payRef"></b></div>
+      <p class="muted small center">Pedido <b id="payRef"></b></p>
     </div>
 
-    <div id="shopDone" class="hidden">
-      <div class="big">🎉</div>
-      <h2 class="res-prize" id="doneTitle"></h2>
-      <p class="res-text">Pagamento confirmado! Seus giros já estão na conta.</p>
-      <button class="btn primary block" id="doneSpin">🎰 Girar agora</button>
+    <div id="shopDone" class="hidden center">
+      <div class="done-ic"><svg class="i"><use href="#i-check"/></svg></div>
+      <h2 class="win-title" id="doneTitle"></h2>
+      <p class="muted">Pagamento confirmado! Seus giros já estão na conta.</p>
+      <button class="btn primary block lg" id="doneSpin">Girar agora</button>
     </div>
   </div>
 </div>
 
-<div id="resultModal" class="modal hidden">
+<!-- Resultado do giro -->
+<div id="resultModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Resultado">
   <div class="result-card" id="resultCard">
     <div class="rays"></div>
     <div class="result-inner">
-      <div class="big" id="resIcon">🎉</div>
-      <div class="res-kicker" id="resKicker">VOCÊ GANHOU</div>
-      <h2 class="res-prize" id="resTitle"></h2>
+      <div class="result-ic" id="resIcon"></div>
+      <div class="res-kicker" id="resKicker"></div>
+      <h2 class="win-title" id="resTitle"></h2>
       <p class="res-text" id="resText"></p>
       <div id="resCode" class="res-code hidden"></div>
-      <a id="resCta" class="btn cta block hidden" target="_blank" rel="noopener"></a>
-      <div id="resCtaNote" class="hint hidden"></div>
+      <a id="resCta" class="btn cta block lg hidden" target="_blank" rel="noopener"></a>
+      <div id="resCtaNote" class="muted small hidden"></div>
       <button class="btn primary block" id="resAgain">Girar de novo</button>
       <button class="btn ghost block" id="resClose">Fechar</button>
     </div>

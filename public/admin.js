@@ -86,11 +86,11 @@ async function loadUsers() {
   const users = await api('/api/admin/users?q=' + encodeURIComponent($('#userSearch').value));
   $('#usersBody').innerHTML = users.map(u => `<tr data-id="${u.id}" data-verified="${u.verified}" data-blocked="${u.blocked}">
     <td><b>${esc(u.name)}</b><br><small class="hint">desde ${fmtDate(u.created_at)}</small>
-      ${u.ref_name ? `<br><small class="hint">🤝 convidado por ${esc(u.ref_name)}${u.ref_status === 'review' ? ' · <b style="color:var(--gold)">em análise</b>' : ''}</small>` : ''}</td>
+      ${u.ref_name ? `<br><small class="hint">convidado por ${esc(u.ref_name)}${u.ref_status === 'review' ? ' · <b style="color:var(--gold)">em análise</b>' : ''}</small>` : ''}</td>
     <td>${esc(u.email)}<br><small class="hint">${esc(fmtPhone(u.phone))}</small></td>
     <td>${u.platform_id ? `<code>${esc(u.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
     <td>${u.blocked ? '<span class="badge bad">Bloqueado</span>' : u.verified ? '<span class="badge ok">Aprovado</span>' : '<span class="badge wait">Pendente</span>'}
-      ${u.linked ? `<br><span class="badge risk" title="Divide aparelho ou rede com outras contas">⚠️ ${u.linked} conta(s) ligada(s)</span>` : ''}</td>
+      ${u.linked ? `<br><span class="badge risk" title="Divide aparelho ou rede com outras contas">${u.linked} conta(s) ligada(s)</span>` : ''}</td>
     <td><b style="font-size:18px">${u.tokens}</b></td>
     <td><div class="row">
       <input class="tok-input" type="number" value="1" ${u.verified ? '' : 'disabled title="Aprove a conta primeiro"'}>
@@ -154,7 +154,7 @@ async function loadPrizes() {
 
   const total = prizes.filter(p => p.active).reduce((s, p) => s + p.probability, 0);
   $('#probTotal').innerHTML = `Soma das probabilidades (ativos): <b style="color:${Math.abs(total - 100) < 0.001 ? 'var(--ok)' : 'var(--gold)'}">${+total.toFixed(2)}%</b>` +
-    (Math.abs(total - 100) < 0.001 ? ' ✓' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").');
+    (Math.abs(total - 100) < 0.001 ? ' ' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").');
 }
 
 function resetPrizeForm() {
@@ -204,8 +204,8 @@ async function loadSpins() {
     <td>${esc(s.name)}${s.blocked ? ' <span class="badge bad">Bloqueado</span>' : ''}</td>
     <td>${esc(s.email)}<br><small class="hint">${esc(fmtPhone(s.phone))}</small></td>
     <td>${s.platform_id ? `<code>${esc(s.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
-    <td>${s.is_loss ? '<span class="hint">' + esc(s.prize_name) + '</span>' : '🎁 <b>' + esc(s.prize_name) + '</b>'}</td>
-    <td>${s.is_loss ? '—' : `<button class="btn sm ${s.delivered ? 'ghost' : 'primary'}" data-delivered="${s.delivered ? 0 : 1}">${s.delivered ? '✅ Entregue' : 'Marcar entregue'}</button>`}</td>
+    <td>${s.is_loss ? '<span class="hint">' + esc(s.prize_name) + '</span>' : '<b>' + esc(s.prize_name) + '</b>'}</td>
+    <td>${s.is_loss ? '—' : `<button class="btn sm ${s.delivered ? 'ghost' : 'primary'}" data-delivered="${s.delivered ? 0 : 1}">${s.delivered ? 'Entregue' : 'Marcar entregue'}</button>`}</td>
   </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum giro encontrado.</td></tr>';
   loadStats();
 }
@@ -258,16 +258,16 @@ $('#redeemForm').onsubmit = async e => {
 
 // ---------- antifraude ----------
 const EVENT_NAMES = {
-  register_blocked: ['🚫 Cadastro bloqueado', 'bad'], login_failed: ['🔑 Senha errada', 'wait'],
-  account_locked: ['🔒 Conta travada', 'bad'], duplicate_platform_id: ['♊ ID da plataforma repetido', 'bad'],
-  rate_limited: ['⏱️ Excesso de tentativas', 'wait'], admin_login_failed: ['🛑 Senha do admin errada', 'bad'],
-  admin_2fa_failed: ['🛑 Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['✅ 2FA do admin ativado', 'ok'],
-  purchase_paid: ['💰 Compra paga', 'ok'], purchase_rejected: ['❌ Compra recusada', 'bad'], purchase_mismatch: ['⚠️ Pagamento não confere', 'bad'],
-  mp_webhook_invalid: ['🛑 Aviso falso do Mercado Pago', 'bad'],
-  admin_2fa_reset: ['♻️ 2FA do admin resetado', 'wait'], admin_backup: ['💾 Backup baixado', 'ok'], admin_logout_all: ['🚪 Admin saiu de todos', 'ok'],
-  referral_review: ['🔎 Convite suspeito (em análise)', 'wait'], referral_approved: ['✅ Convite aprovado', 'ok'],
-  referral_rejected: ['❌ Convite recusado', 'bad'],
-  user_blocked: ['⛔ Usuário bloqueado', 'wait'], user_unblocked: ['✅ Usuário desbloqueado', 'ok'],
+  register_blocked: ['Cadastro bloqueado', 'bad'], login_failed: ['Senha errada', 'wait'],
+  account_locked: ['Conta travada', 'bad'], duplicate_platform_id: ['ID da plataforma repetido', 'bad'],
+  rate_limited: ['⏱Excesso de tentativas', 'wait'], admin_login_failed: ['Senha do admin errada', 'bad'],
+  admin_2fa_failed: ['Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['2FA do admin ativado', 'ok'],
+  purchase_paid: ['Compra paga', 'ok'], purchase_rejected: ['Compra recusada', 'bad'], purchase_mismatch: ['Pagamento não confere', 'bad'],
+  mp_webhook_invalid: ['Aviso falso do Mercado Pago', 'bad'],
+  admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
+  referral_review: ['Convite suspeito (em análise)', 'wait'], referral_approved: ['Convite aprovado', 'ok'],
+  referral_rejected: ['Convite recusado', 'bad'],
+  user_blocked: ['Usuário bloqueado', 'wait'], user_unblocked: ['Usuário desbloqueado', 'ok'],
 };
 const REASONS = { honeypot: 'robô (campo armadilha)', too_fast: 'robô (preencheu rápido demais)', disposable_email: 'e-mail temporário',
   device_limit: 'limite de contas no aparelho', ip_limit: 'limite de cadastros na rede' };
@@ -276,17 +276,17 @@ async function loadFraud() {
   const { groups, events, config } = await api('/api/admin/fraud');
   $('#groups').innerHTML = groups.length ? groups.map(g => `<div class="group">
       <div class="group-head">${g.type === 'device'
-        ? '<span class="badge bad">📱 Mesmo aparelho</span>' : '<span class="badge wait">🌐 Mesma rede</span>'}
+        ? '<span class="badge bad">Mesmo aparelho</span>' : '<span class="badge wait">Mesma rede</span>'}
         <code class="hint">${esc(g.type === 'ip' ? g.value : g.value.slice(0, 8) + '…')}</code>
         <span class="hint">${g.users.length} contas</span></div>
       <div class="table-wrap"><table><tbody>${g.users.map(u => `<tr data-id="${u.id}" data-blocked="${u.blocked}">
         <td><b>${esc(u.name)}</b><br><small class="hint">${esc(u.email)}</small></td>
         <td>${u.platform_id ? `<code>${esc(u.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
         <td>${u.blocked ? '<span class="badge bad">Bloqueado</span>' : u.verified ? '<span class="badge ok">Aprovado</span>' : '<span class="badge wait">Pendente</span>'}</td>
-        <td>🪙 ${u.tokens}</td>
+        <td>${u.tokens}</td>
         <td><button class="btn sm ${u.blocked ? 'ghost' : 'danger'}" data-block>${u.blocked ? 'Desbloquear' : 'Bloquear'}</button></td>
       </tr>`).join('')}</tbody></table></div></div>`).join('')
-    : '<p class="hint">✅ Nenhuma conta suspeita encontrada.</p>';
+    : '<p class="hint">Nenhuma conta suspeita encontrada.</p>';
 
   $('#protections').innerHTML = [
     `Máximo de <b>${config.maxAccountsPerDevice}</b> conta(s) por aparelho`,
@@ -352,11 +352,11 @@ async function loadAff() {
       <td>${r.platform_id ? `<code>${esc(r.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
       <td>${esc(r.ref_name)}<br><small class="hint">${esc(r.ref_email)}</small></td>
       <td><div class="row"><button class="btn sm primary" data-approve="1">Aprovar</button><button class="btn sm danger" data-approve="0">Recusar</button></div></td>
-    </tr>`).join('') || '<tr><td colspan="4" class="hint">✅ Nenhum convite em análise.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="4" class="hint">Nenhum convite em análise.</td></tr>';
   $('#topBody').innerHTML = d.top.map(t => `<tr>
       <td><b>${esc(t.name)}</b><br><small class="hint">${esc(t.email)}</small></td>
       <td><code>${esc(t.ref_code)}</code></td><td>${t.invited}</td><td>${t.counted}</td>
-      <td>${t.ref_progress}/10${t.ref_cycles ? ` · 🏅${t.ref_cycles}` : ''}</td>
+      <td>${t.ref_progress}/10${t.ref_cycles ? ` · ${t.ref_cycles}` : ''}</td>
       <td>${String(Math.round(t.ref_earned * 100) / 100).replace('.', ',')}</td></tr>`).join('')
     || '<tr><td colspan="6" class="hint">Ninguém convidou ainda.</td></tr>';
   paintReviewBadge(d.stats.review);
@@ -393,7 +393,7 @@ $('#pidToggle').onchange = async e => {
   try {
     const r = await api('/api/admin/settings/signup', { method: 'PUT', body: { require_platform_id: e.target.checked } });
     $('#signupMsg').className = 'msg ok';
-    $('#signupMsg').textContent = r.require_platform_id ? '✅ O ID da plataforma agora é pedido no cadastro.' : '✅ O campo ID da plataforma foi removido do cadastro.';
+    $('#signupMsg').textContent = r.require_platform_id ? 'O ID da plataforma agora é pedido no cadastro.' : 'O campo ID da plataforma foi removido do cadastro.';
   } catch (err) { $('#signupMsg').className = 'msg err'; $('#signupMsg').textContent = err.message; e.target.checked = !e.target.checked; }
 };
 
@@ -410,7 +410,7 @@ async function loadShop() {
     ['Pedidos pagos', st.paidCount], ['Tokens vendidos', st.tokensSold]].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
   packages = d.packages;
   $('#pkgBody').innerHTML = packages.map(p => `<tr data-id="${p.id}">
-      <td>🪙 <b>${p.tokens}</b> tokens ${p.highlight ? '<span class="badge wait">🔥 mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
+      <td><b>${p.tokens}</b> tokens ${p.highlight ? '<span class="badge wait">mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
       <td><b>${brl(p.price_cents)}</b>${p.auto_price ? ' <span class="badge wait">automático</span>' : ''}</td><td>${brl(p.price_cents / p.tokens)}</td>
       <td>${p.full_cents > p.price_cents ? `<span class="badge ok">${Math.round((1 - p.price_cents / p.full_cents) * 100)}% off</span>` : p.full_cents && p.full_cents < p.price_cents ? '<span class="badge bad">acima do valor</span>' : '—'}</td>
       <td>${p.active ? '<span class="badge ok">Na loja</span>' : '<span class="badge bad">Inativo</span>'}</td>
@@ -428,8 +428,8 @@ async function loadShop() {
   f.affiliateOnPurchase.checked = c.affiliateOnPurchase;
   const hook = (c.publicUrl || location.origin).replace(/\/$/, '') + '/api/webhooks/mercadopago';
   $('#mpCfg').innerHTML = c.mpConfigured
-    ? `<p>✅ Mercado Pago conectado.${c.publicUrl ? '' : ' <b>Falta PUBLIC_URL</b>: sem ela os tokens ainda caem (o site confere o pagamento enquanto o jogador está na tela), mas o aviso automático não chega.'}</p>
-       <p class="hint">URL de notificação (webhook): <code>${esc(hook)}</code>${c.mpWebhookSecret ? ' · assinatura secreta configurada ✅' : ' · configure também <code>MP_WEBHOOK_SECRET</code>'}</p>`
+    ? `<p>Mercado Pago conectado.${c.publicUrl ? '' : ' <b>Falta PUBLIC_URL</b>: sem ela os tokens ainda caem (o site confere o pagamento enquanto o jogador está na tela), mas o aviso automático não chega.'}</p>
+       <p class="hint">URL de notificação (webhook): <code>${esc(hook)}</code>${c.mpWebhookSecret ? ' · assinatura secreta configurada ' : ' · configure também <code>MP_WEBHOOK_SECRET</code>'}</p>`
     : `<p><b>Para ligar o Mercado Pago:</b></p>
        <ol class="hint steps">
          <li>Crie uma conta em <b>mercadopago.com.br</b> e uma aplicação em <b>Seu negócio → Configurações → Credenciais</b>.</li>
@@ -520,7 +520,7 @@ async function loadOrders() {
     return `<tr data-id="${o.id}" data-code="${esc(o.code)}" data-amount="${o.amount_cents}" data-tokens="${o.tokens}" data-name="${esc(o.name)}">
       <td><code><b>${esc(o.code)}</b></code><br><small class="hint">${fmtDate(o.created_at)} · ${o.method === 'mercadopago' ? 'Mercado Pago' : 'Pix manual'}</small></td>
       <td>${esc(o.name)}<br><small class="hint">${esc(o.email)}</small></td>
-      <td>🪙 ${o.tokens}</td><td><b>${brl(o.amount_cents)}</b></td>
+      <td>${o.tokens}</td><td><b>${brl(o.amount_cents)}</b></td>
       <td><span class="badge ${cls}">${label}</span>${o.paid_at ? `<br><small class="hint">${fmtDate(o.paid_at)}</small>` : ''}</td>
       <td>${open ? `<div class="row">
         ${o.method === 'mercadopago' ? '<button class="btn sm" data-ord="sync">Consultar</button>' : ''}

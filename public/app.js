@@ -23,6 +23,7 @@ async function api(url, opts = {}) {
   return data;
 }
 
+const ic = (name, cls = 'i') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
 function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
 function fmtDate(s) { return new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
 function ago(s) {
@@ -32,7 +33,7 @@ function ago(s) {
 }
 
 // ---------- som ----------
-function paintMute() { $('#muteBtn').textContent = Sfx.muted ? '🔇' : '🔊'; }
+function paintMute() { $('#muteBtn').innerHTML = ic(Sfx.muted ? 'mute' : 'sound'); $('#muteBtn').title = Sfx.muted ? 'Ativar som' : 'Desativar som'; }
 $('#muteBtn').onclick = () => {
   Sfx.muted = !Sfx.muted; Sfx.init();
   try { localStorage.setItem('muted', Sfx.muted ? '1' : '0'); } catch {}
@@ -102,12 +103,12 @@ async function captureRef() {
   } catch { store.del('ref'); refMemory = null; }
 }
 
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+function toast(msg, icon = 'sparkles') {
+  const t = $('#toast'); t.innerHTML = ic(icon) + `<span>${esc(msg)}</span>`; t.classList.remove('hidden');
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add('hidden'), 5000);
 }
 
-const STATUS = { pending: '⏳ aguardando aprovação', counted: '✅ valeu!', review: '🔎 em análise', rejected: '❌ não aprovado' };
+const STATUS = { pending: ['aguardando aprovação', 'wait'], counted: ['valeu!', 'ok'], review: ['em análise', 'info'], rejected: ['não aprovado', 'bad'] };
 
 async function loadAffiliate() {
   let a;
@@ -117,37 +118,38 @@ async function loadAffiliate() {
 
   const link = `${location.origin}/?ref=${a.code}`;
   $('#affLink').value = link;
-  $('#affShare').href = 'https://wa.me/?text=' + encodeURIComponent(`🎡 Vem jogar no Giro Premiado comigo e concorrer a prêmios! Cadastre-se pelo meu link: ${link}`);
+  $('#affShare').href = 'https://wa.me/?text=' + encodeURIComponent(`Vem jogar no Giro Premiado comigo e concorrer a prêmios! Cadastre-se pelo meu link: ${link}`);
 
   $('#affBar').classList.toggle('hidden', a.mode !== 'bar');
   $('#affLevels').classList.toggle('hidden', a.mode !== 'percent');
   if (a.mode === 'bar') {
-    $('#affLead').textContent = 'Cada amigo convidado e aprovado enche 1 casa da barra. Chegou num 🎁? Você ganha giros na hora! Ao completar 10, a barra recomeça.';
+    $('#affLead').textContent = 'Cada amigo convidado e aprovado preenche uma casa da barra. Nas casas com presente, você ganha giros na hora. Ao completar 10, a barra recomeça.';
     $('#barCount').textContent = a.progress;
-    $('#barCycles').textContent = a.cycles ? `🏅 ${a.cycles} barra(s) completa(s)` : '';
+    $('#barCycles').textContent = a.cycles ? `${a.cycles} ${a.cycles === 1 ? 'barra completa' : 'barras completas'}` : '';
     $('#giftBar').innerHTML = a.bar.map((g, i) => {
       const cls = i < a.progress ? 'done' : i === a.progress ? 'next' : '';
-      return `<div class="gift-step ${cls}" title="Convite ${i + 1}${g ? ` · ${g} giro(s)` : ''}">${g ? '🎁' : (i < a.progress ? '✓' : '')}${g ? `<small>+${g}</small>` : ''}</div>`;
+      return `<div class="gift-step ${cls} ${g ? 'has' : ''}" title="Convite ${i + 1}${g ? ` · ${g} giro(s)` : ''}">${g ? ic('gift') : (i < a.progress ? ic('check') : '')}${g ? `<small>+${g}</small>` : ''}</div>`;
     }).join('');
     const nextGift = a.bar.findIndex((g, i) => i >= a.progress && g > 0);
     $('#barNext').textContent = nextGift >= 0
-      ? `Faltam ${nextGift - a.progress + 1} convite(s) para ganhar +${a.bar[nextGift]} giro(s)!`
+      ? `Faltam ${nextGift - a.progress + 1} convite(s) para ganhar +${a.bar[nextGift]} giro(s).`
       : 'Complete a barra para recomeçar e ganhar de novo!';
   } else {
-    $('#affLead').textContent = 'Ganhe uma parte dos giros que seus convidados recebem — e também dos convidados deles, até 6 níveis!';
+    $('#affLead').textContent = 'Ganhe uma parte dos giros dos seus convidados e também dos convidados deles, até 6 níveis.';
     $('#levelsBody').innerHTML = a.levels.map((p, i) => p > 0 ? `<tr><td>${i + 1}º</td><td>${String(p).replace('.', ',')}%</td><td>${a.levelCounts[i]}</td></tr>` : '').join('');
   }
   $('#affEarned').innerHTML = `Você já ganhou <b>${String(a.earned).replace('.', ',')}</b> giro(s) com convites` +
-    (a.balance > 0 ? ` <span class="hint">(+${a.balance.toFixed(2).replace('.', ',')} acumulando)</span>` : '');
+    (a.balance > 0 ? ` <span class="small">(+${a.balance.toFixed(2).replace('.', ',')} acumulando)</span>` : '');
   $('#invCount').textContent = a.invited.length;
-  $('#invList').innerHTML = a.invited.map(i => `<li><span>${esc(i.name)}</span><small>${STATUS[i.status] || ''}</small></li>`).join('')
-    || '<li><small>Ninguém ainda. Mande seu link!</small></li>';
+  $('#invList').innerHTML = a.invited.map(i => { const [t, c] = STATUS[i.status] || ['', 'muted'];
+      return `<li><span class="title">${esc(i.name)}</span><span class="tag ${c}">${t}</span></li>`; }).join('')
+    || '<li class="empty">Ninguém ainda. Envie seu link!</li>';
 
   // avisa quando chegou recompensa nova
   const key = 'rr_seen_' + me.id, raw = store.get(key), seen = Number(raw || 0), top = a.rewards[0]?.id || 0;
   if (raw !== null && top > seen) {
     const total = a.rewards.filter(r => r.id > seen).reduce((t, r) => t + r.amount, 0);
-    toast(`🎉 Você ganhou +${String(Math.round(total * 100) / 100).replace('.', ',')} giro(s) com seus convites!`);
+    toast(`Você ganhou +${String(Math.round(total * 100) / 100).replace('.', ',')} giro(s) com seus convites!`, 'gift');
     Sfx.win(); confetti(2500);
   }
   store.set(key, String(top));
@@ -177,7 +179,7 @@ async function loadWinners() {
   const list = await api('/api/winners').catch(() => []);
   $('#ticker').classList.toggle('hidden', !list.length);
   if (!list.length) return;
-  const items = list.map(w => `<span class="tick-item">🎉 <b>${esc(w.name)}</b> ganhou <em>${esc(w.prize)}</em> <small>${ago(w.created_at)}</small></span>`).join('');
+  const items = list.map(w => `<span class="tick-item">${ic('trophy')}<b>${esc(w.name)}</b> ganhou <em>${esc(w.prize)}</em><small>· ${ago(w.created_at)}</small></span>`).join('');
   $('#tickerTrack').innerHTML = items + items; // duplicado para rolar sem emenda
   $('#tickerTrack').style.animationDuration = Math.max(20, list.length * 6) + 's';
 }
@@ -186,6 +188,8 @@ function show() {
   $('#authView').classList.toggle('hidden', !!me);
   $('#gameView').classList.toggle('hidden', !me);
   $('#userBar').classList.toggle('hidden', !me);
+  $('#logoutBtn').classList.toggle('hidden', !me);
+  document.body.classList.toggle('logged', !!me);
   if (!me) return;
   $('#tokenCount').textContent = me.tokens;
   $('#tokenChip').textContent = me.tokens;
@@ -195,16 +199,16 @@ function show() {
   $('#hubBtn').disabled = !can;
   $('#spinBtn').classList.toggle('ready', can);
   $('#wheelWrap').classList.toggle('ready', can);
-  $('#spinSub').textContent = me.tokens > 0 ? `usa 1 token · você tem ${me.tokens}` : 'sem tokens';
-  $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro usa 1 token. Boa sorte! 🍀'
-    : shopOn ? 'Seus tokens acabaram. Compre mais e continue girando!' : 'Seus tokens acabaram. Participe das brincadeiras da plataforma para ganhar mais giros!';
+  $('#spinSub').textContent = me.tokens > 0 ? `usa 1 giro · você tem ${me.tokens}` : 'sem giros no momento';
+  $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro da roleta usa 1 do seu saldo. Boa sorte!'
+    : shopOn ? 'Seus giros acabaram. Compre mais e continue concorrendo.' : 'Seus giros acabaram. Participe das brincadeiras da plataforma para ganhar mais.';
   if (!wheel.spinning) $('#spinMsg').textContent = '';
   // loja: botão "+" ao lado do saldo, e o botão de girar vira "comprar" quando acabam os tokens
   $('#buyBtn').classList.toggle('hidden', !shopOn);
   $('#verifyShop').classList.toggle('hidden', !shopOn);
   $('#buyBtn2').classList.toggle('hidden', !shopOn);
   const buyMode = shopOn && me.tokens < 1 && !wheel.spinning;
-  $('#spinLabel').textContent = buyMode ? '🛒 COMPRAR GIROS' : '🎰 GIRAR AGORA';
+  $('#spinLabel').textContent = buyMode ? 'COMPRAR GIROS' : 'GIRAR AGORA';
   if (buyMode) {
     $('#spinBtn').disabled = false;
     $('#spinBtn').classList.add('ready');
@@ -215,18 +219,20 @@ function show() {
 function renderPrizeChips(prizes) {
   const real = prizes.filter(p => !p.is_loss);
   $('#prizeChips').innerHTML = real.length
-    ? real.map(p => `<span class="prize-chip" style="--c:${p.color}">🎁 ${esc(p.name)}</span>`).join('')
-    : '<span class="hint">Nenhum prêmio no momento.</span>';
+    ? real.map(p => `<div class="prize-row" style="--c:${p.color}"><span class="swatch"></span><span>${esc(p.name)}</span>${ic('gift')}</div>`).join('')
+    : '<p class="muted small">Nenhum prêmio no momento.</p>';
 }
 
-function ctaLabel(r) { return r.channel === 'telegram' ? '✈️ Resgatar pelo Telegram' : '💬 Resgatar pelo WhatsApp'; }
+function ctaLabel(r) { return r.channel === 'telegram' ? ic('send') + ' Resgatar pelo Telegram' : ic('chat') + ' Resgatar pelo WhatsApp'; }
 
 function renderHistory(spins) {
   $('#history').innerHTML = spins.length ? spins.map(s => `<li>
-      <div><span>${s.is_loss ? '😕' : '🎁'} ${esc(s.prize_name)}</span>
-        <small>${fmtDate(s.created_at)}${!s.is_loss ? ` · ${esc(s.code)} · ${s.delivered ? '✅ entregue' : '⏳ a resgatar'}` : ''}</small></div>
-      ${s.redeem ? `<a class="btn sm ${s.redeem.channel}" href="${esc(s.redeem.url)}" target="_blank" rel="noopener" data-msg="${esc(s.redeem.message)}" data-ch="${s.redeem.channel}">Resgatar</a>` : ''}
-    </li>`).join('') : '<li><small>Nenhum giro ainda. Sua sorte começa aqui!</small></li>';
+      <div class="row-main"><span class="dot-ic ${s.is_loss ? 'lose' : 'win'}">${ic(s.is_loss ? 'frown' : 'trophy')}</span>
+        <div><span class="title">${esc(s.prize_name)}</span>
+        <small>${fmtDate(s.created_at)}${!s.is_loss ? ` · ${esc(s.code)}` : ''}</small></div></div>
+      ${s.redeem ? `<a class="btn sm ${s.redeem.channel}" href="${esc(s.redeem.url)}" target="_blank" rel="noopener" data-msg="${esc(s.redeem.message)}" data-ch="${s.redeem.channel}">Resgatar</a>`
+        : !s.is_loss ? `<span class="tag ${s.delivered ? 'ok' : 'wait'}">${s.delivered ? 'entregue' : 'a resgatar'}</span>` : ''}
+    </li>`).join('') : '<li class="empty">Nenhum giro ainda. Sua sorte começa aqui.</li>';
 }
 
 // No Telegram não dá pra preencher a mensagem pelo link: copiamos para a área de transferência
@@ -249,7 +255,7 @@ async function spin() {
     const r = await api('/api/spin', { method: 'POST' });
     me.tokens = r.tokens; $('#tokenCount').textContent = r.tokens; $('#tokenChip').textContent = r.tokens;
     wheel.setPrizes(r.wheel);
-    $('#spinMsg').textContent = '🍀 Boa sorte...';
+    $('#spinMsg').textContent = 'Boa sorte...';
     await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id));
     document.body.classList.remove('is-spinning');
     showResult(r);
@@ -268,27 +274,27 @@ function showResult(r) {
   lastRedeem = r.redeem;
   const card = $('#resultCard');
   card.className = 'result-card ' + (won ? 'win' : 'lose');
-  $('#resIcon').textContent = won ? '🏆' : '😅';
-  $('#resKicker').textContent = won ? 'PARABÉNS! VOCÊ GANHOU' : 'NÃO FOI DESSA VEZ';
+  $('#resIcon').innerHTML = ic(won ? 'trophy' : 'frown');
+  $('#resKicker').textContent = won ? 'PARABÉNS, VOCÊ GANHOU' : 'NÃO FOI DESSA VEZ';
   $('#resTitle').textContent = won ? r.prize.name : 'Quase lá!';
   $('#resText').textContent = won
     ? (r.redeem ? 'Clique no botão abaixo e fale com a gente para resgatar seu prêmio.' : 'O organizador vai entrar em contato para a entrega do seu prêmio.')
-    : (r.tokens > 0 ? `Você ainda tem ${r.tokens} ${r.tokens === 1 ? 'giro' : 'giros'}. A sorte pode estar no próximo!` : 'Participe das brincadeiras da plataforma para ganhar mais giros.');
+    : (r.tokens > 0 ? `Você ainda tem ${r.tokens} ${r.tokens === 1 ? 'giro' : 'giros'}. A sorte pode estar no próximo!` : shopOn ? 'Compre mais giros e tente de novo.' : 'Participe das brincadeiras da plataforma para ganhar mais giros.');
 
   $('#resCode').classList.toggle('hidden', !won);
-  if (won) $('#resCode').innerHTML = `Código do resgate: <b>${esc(r.code)}</b>`;
+  if (won) $('#resCode').innerHTML = `Código do resgate <b>${esc(r.code)}</b>`;
 
   const cta = $('#resCta');
   cta.classList.toggle('hidden', !(won && r.redeem));
   $('#resCtaNote').classList.add('hidden');
   if (won && r.redeem) {
     cta.href = r.redeem.url;
-    cta.textContent = ctaLabel(r.redeem);
-    cta.className = 'btn cta block ' + r.redeem.channel;
+    cta.innerHTML = ctaLabel(r.redeem);
+    cta.className = 'btn cta block lg ' + r.redeem.channel;
   }
   $('#resAgain').classList.toggle('hidden', r.tokens < 1);
   $('#resAgain').className = 'btn block ' + (won ? 'ghost' : 'primary');
-  $('#resAgain').textContent = `🎰 Girar de novo (${r.tokens})`;
+  $('#resAgain').textContent = `Girar de novo · ${r.tokens} ${r.tokens === 1 ? 'giro' : 'giros'}`;
   $('#resultModal').classList.remove('hidden');
 
   if (won) { Sfx.win(); confetti(); setTimeout(() => confetti(3000), 1200); }
@@ -297,7 +303,7 @@ function showResult(r) {
 
 $('#resCta').onclick = async () => {
   if (lastRedeem?.channel === 'telegram' && await copyMsg(lastRedeem.message)) {
-    $('#resCtaNote').textContent = '📋 Mensagem copiada! Cole no chat do Telegram e envie.';
+    $('#resCtaNote').textContent = 'Mensagem copiada. Cole no chat do Telegram e envie.';
     $('#resCtaNote').classList.remove('hidden');
   }
 };
@@ -322,7 +328,7 @@ setInterval(() => {
 
 // ---------- loja de tokens ----------
 const brl = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const ORDER_STATUS = { pending: '⏳ aguardando pagamento', claimed: '🔎 conferindo pagamento', paid: '✅ pago', rejected: '❌ não confirmado', canceled: 'cancelado', expired: 'expirado' };
+const ORDER_STATUS = { pending: ['aguardando pagamento', 'wait'], claimed: ['conferindo', 'info'], paid: ['pago', 'ok'], rejected: ['não confirmado', 'bad'], canceled: ['cancelado', 'muted'], expired: ['expirado', 'muted'] };
 let shopData = null, currentOrder = null, pollTimer = null;
 
 function shopView(v) { ['shopList', 'shopPay', 'shopDone'].forEach(id => $('#' + id).classList.toggle('hidden', id !== v)); }
@@ -330,21 +336,21 @@ function shopView(v) { ['shopList', 'shopPay', 'shopDone'].forEach(id => $('#' +
 async function openShop() {
   Sfx.init();
   try { shopData = await api('/api/shop'); } catch (err) { return toast(err.message); }
-  if (!shopData.enabled) { shopOn = false; show(); return toast('A loja está fechada no momento.'); }
+  if (!shopData.enabled) { shopOn = false; show(); return toast('A loja está fechada no momento.', 'info'); }
   const unit = shopData.tokenPriceCents;
   const best = Math.min(...shopData.packages.map(p => p.price_cents / p.tokens));
   $('#pkgGrid').innerHTML = shopData.packages.map(p => {
     const each = p.price_cents / p.tokens;
     return `<button class="pkg ${p.highlight ? 'hot' : ''}" data-id="${p.id}">
-      ${p.highlight ? '<span class="pkg-badge">🔥 MAIS VENDIDO</span>' : p.label ? `<span class="pkg-badge soft">${esc(p.label)}</span>` : ''}
-      <span class="pkg-coins">🪙</span>
+      ${p.highlight ? '<span class="pkg-badge">MAIS VENDIDO</span>' : p.label ? `<span class="pkg-badge soft">${esc(p.label.toUpperCase())}</span>` : ''}
+      ${ic('coin', 'coin-lg')}
       <b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'giro' : 'giros'}</span>
       <span class="pkg-price">${brl(p.price_cents)}</span>
       ${p.full_cents > p.price_cents ? `<small class="pkg-old">${brl(p.full_cents)}</small>` : ''}
       <small class="pkg-each">${brl(each)} por giro${shopData.packages.length > 1 && each === best ? ' · melhor preço' : ''}</small>
       ${p.full_cents > p.price_cents ? `<span class="pkg-save">economize ${Math.round((1 - p.price_cents / p.full_cents) * 100)}%</span>` : ''}
     </button>`;
-  }).join('') || '<p class="hint">Nenhum pacote disponível agora.</p>';
+  }).join('') || '<p class="muted center">Nenhum pacote disponível agora.</p>';
   // compra de quantidade livre, pelo valor do token
   const c = shopData.custom;
   $('#customBuy').classList.toggle('hidden', !c);
@@ -365,9 +371,10 @@ function renderShopOrders() {
   $('#shopOrdersBox').classList.toggle('hidden', !list.length);
   // pedido em aberto aparece já de cara, para o jogador retomar o pagamento
   $('#shopOrdersBox').open = list.some(o => ['pending', 'claimed'].includes(o.status));
-  $('#shopOrders').innerHTML = list.map(o => `<li><div><span>🪙 ${o.tokens} giros · ${brl(o.amount_cents)}</span>
-      <small>${fmtDate(o.created_at)} · ${ORDER_STATUS[o.status] || o.status}</small></div>
-      ${['pending', 'claimed'].includes(o.status) ? `<button class="btn sm primary" data-open="${o.code}">Ver Pix</button>` : ''}</li>`).join('');
+  $('#shopOrders').innerHTML = list.map(o => { const [t, c] = ORDER_STATUS[o.status] || [o.status, 'muted'];
+    return `<li><div class="row-main">${ic('coin', 'coin')}<div><span class="title">${o.tokens} giros · ${brl(o.amount_cents)}</span>
+      <small>${fmtDate(o.created_at)}</small></div></div>
+      ${['pending', 'claimed'].includes(o.status) ? `<button class="btn sm primary" data-open="${o.code}">Ver Pix</button>` : `<span class="tag ${c}">${t}</span>`}</li>`; }).join('');
 }
 
 function showOrder(o) {
@@ -386,7 +393,7 @@ function showOrder(o) {
   $('#payClaim').classList.toggle('hidden', !(manual && o.status === 'pending'));
   const msg = { pending: manual ? '' : '<span class="spinner"></span> Aguardando pagamento...',
     claimed: '<span class="spinner"></span> Recebemos seu aviso! Estamos conferindo o pagamento.',
-    expired: '⌛ Este Pix expirou. Volte e gere um novo.', rejected: '❌ Pagamento não confirmado. Se você pagou, fale com o suporte.', canceled: 'Pedido cancelado.' };
+    expired: 'Este Pix expirou. Volte e gere um novo.', rejected: 'Pagamento não confirmado. Se você pagou, fale com o suporte.', canceled: 'Pedido cancelado.' };
   $('#payStatus').innerHTML = msg[o.status] || '';
   startPolling();
 }

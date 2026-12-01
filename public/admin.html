@@ -4,17 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admin · Giro Premiado</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand">🎡 Giro Premiado · <span>Admin</span></div>
+  <a class="brand" href="/admin"><img src="/favicon.svg" alt="" width="30" height="30" style="border-radius:8px"><span class="brand-name">Giro <span>Premiado</span></span><span class="badge wait" style="margin-left:4px">Admin</span></a>
   <div class="row"><a href="/" class="hint">Ver roleta</a><button class="btn ghost sm hidden" id="logoutAllBtn" title="Desconecta o admin de todos os computadores e celulares">Sair de todos os aparelhos</button><button class="btn ghost sm hidden" id="logoutBtn">Sair</button></div>
 </header>
 
 <section id="loginView" class="auth card hidden">
   <form id="loginForm">
-    <h3 style="margin-top:0">🔐 Acesso do administrador</h3>
+    <h3 style="margin-top:0">Acesso do administrador</h3>
     <label>Usuário</label><input name="user" required autocomplete="username">
     <label>Senha</label><input name="password" type="password" required autocomplete="current-password">
     <button class="btn primary block">Continuar</button>
@@ -52,11 +53,11 @@
     <button data-tab="users" class="active">Usuários & Tokens</button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
-    <button data-tab="shop">💰 Loja <span id="ordersBadge" class="badge wait hidden"></span></button>
+    <button data-tab="shop">Loja <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="redeem">Resgate do prêmio</button>
-    <button data-tab="signup">⚙️ Configurações</button>
-    <button data-tab="aff">🤝 Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>
-    <button data-tab="fraud">🛡️ Antifraude <span id="alertBadge" class="badge bad hidden"></span></button>
+    <button data-tab="signup">Configurações</button>
+    <button data-tab="aff">Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>
+    <button data-tab="fraud">Antifraude <span id="alertBadge" class="badge bad hidden"></span></button>
   </div>
 
   <!-- Usuários -->
@@ -102,7 +103,7 @@
       <input id="spinSearch" placeholder="Buscar pelo código do resgate (ex.: K7QM-4XPA), nome, e-mail ou ID" style="flex:1;min-width:220px">
       <label style="margin:0"><input type="checkbox" id="onlyPending"> Só prêmios a entregar</label>
     </div>
-    <p class="hint" style="margin-top:0">🛡️ Antes de entregar, confira se o <b>código</b> que o ganhador mandou bate com o desta lista, e se o nome e o contato são os mesmos.</p>
+    <p class="hint" style="margin-top:0">Antes de entregar, confira se o <b>código</b> que o ganhador mandou bate com o desta lista, e se o nome e o contato são os mesmos.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Código</th><th>Data</th><th>Usuário</th><th>Contato</th><th>ID plataforma</th><th>Resultado</th><th>Entrega</th></tr></thead>
       <tbody id="spinsBody"></tbody>
@@ -135,7 +136,7 @@
 
     <div class="card" style="margin-bottom:16px">
       <div class="row" style="justify-content:space-between">
-        <h3 style="margin:0">🧾 Pedidos</h3>
+        <h3 style="margin:0">Pedidos</h3>
         <div class="row">
           <select id="orderFilter" style="width:auto">
             <option value="review">Para conferir</option>
@@ -154,7 +155,7 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h3 style="margin-top:0">💲 Valor do token</h3>
+      <h3 style="margin-top:0">Valor do token</h3>
       <form id="tokenForm">
         <div class="grid-form">
           <div><label>Quanto custa 1 token (R$)</label><input name="tokenPrice" inputmode="decimal" placeholder="Ex.: 0,50"></div>
@@ -169,13 +170,13 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h3 style="margin-top:0">📦 Pacotes de tokens</h3>
+      <h3 style="margin-top:0">Pacotes de tokens</h3>
       <form id="pkgForm" class="grid-form">
         <input type="hidden" name="id">
         <div><label>Quantidade de tokens</label><input name="tokens" type="number" min="1" required placeholder="10"></div>
         <div><label>Preço do pacote (R$)</label><input name="price" inputmode="decimal" placeholder="vazio = automático"></div>
         <div><label>Etiqueta (opcional)</label><input name="label" maxlength="30" placeholder="Ex.: Promoção"></div>
-        <div><label><input type="checkbox" name="highlight"> 🔥 Mais vendido</label>
+        <div><label><input type="checkbox" name="highlight"> Mais vendido</label>
              <label><input type="checkbox" name="active" checked> Ativo na loja</label></div>
         <div class="row"><button class="btn primary">Salvar pacote</button><button type="button" class="btn ghost" id="pkgCancel">Cancelar</button></div>
       </form>
@@ -188,7 +189,7 @@
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0">⚙️ Configuração da loja</h3>
+      <h3 style="margin-top:0">Configuração da loja</h3>
       <form id="shopForm">
         <label class="check"><input type="checkbox" name="enabled"> <b>Loja ligada</b> (mostra o botão "+" ao lado do saldo)</label>
         <h4>Forma de pagamento</h4>
@@ -221,7 +222,7 @@
     <p class="hint">Ativado: o campo aparece e é obrigatório para novos jogadores. Desativado: o campo some do cadastro. Quem já se cadastrou continua com o ID salvo.</p>
     <div id="signupMsg" class="msg"></div>
 
-    <h3>💾 Backup</h3>
+    <h3>Backup</h3>
     <p class="hint">Baixa uma cópia completa do banco (jogadores, tokens, prêmios, giros e convites). Faça isso com frequência e guarde em lugar seguro: o arquivo tem dados pessoais dos jogadores.</p>
     <a class="btn primary" href="/api/admin/backup" download>Baixar backup agora</a>
   </section>
@@ -234,8 +235,8 @@
       <form id="affForm">
         <div class="mode-pick">
           <label class="mode-opt"><input type="radio" name="mode" value="off"><span><b>Desativado</b><small>Ninguém vê o programa de convites.</small></span></label>
-          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>🎁 Barra de presentes</b><small>Cada convidado aprovado enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos giros vale. Ao completar, recomeça.</small></span></label>
-          <label class="mode-opt"><input type="radio" name="mode" value="percent"><span><b>📈 Porcentagem por níveis</b><small>Quando você dá tokens a alguém, quem convidou ganha uma % disso — e quem convidou esse também, até 6 níveis.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>Barra de presentes</b><small>Cada convidado aprovado enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos giros vale. Ao completar, recomeça.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="percent"><span><b>Porcentagem por níveis</b><small>Quando você dá tokens a alguém, quem convidou ganha uma % disso — e quem convidou esse também, até 6 níveis.</small></span></label>
         </div>
 
         <div id="barCfg" class="hidden">
@@ -256,7 +257,7 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h3 style="margin-top:0">🔎 Convites em análise</h3>
+      <h3 style="margin-top:0">Convites em análise</h3>
       <p class="hint" style="margin-top:0">O convidado e quem convidou usam o mesmo aparelho ou a mesma rede. Pode ser alguém criando conta falsa para ganhar presente.</p>
       <div class="table-wrap"><table>
         <thead><tr><th>Convidado</th><th>ID plataforma</th><th>Convidado por</th><th></th></tr></thead>
@@ -265,7 +266,7 @@
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0">🏆 Quem mais convida</h3>
+      <h3 style="margin-top:0">Quem mais convida</h3>
       <div class="table-wrap"><table>
         <thead><tr><th>Afiliado</th><th>Código</th><th>Convidou</th><th>Aprovados</th><th>Barra</th><th>Giros ganhos</th></tr></thead>
         <tbody id="topBody"></tbody>
