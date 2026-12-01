@@ -53,7 +53,7 @@
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
     <button data-tab="redeem">Resgate do prêmio</button>
-    <button data-tab="signup">⚙️ Cadastro</button>
+    <button data-tab="signup">⚙️ Configurações</button>
     <button data-tab="aff">🤝 Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>
     <button data-tab="fraud">🛡️ Antifraude <span id="alertBadge" class="badge bad hidden"></span></button>
   </div>
@@ -130,10 +130,14 @@
   </section>
   <!-- Cadastro -->
   <section data-panel="signup" class="card hidden" style="max-width:640px">
-    <h3 style="margin-top:0">Campos do cadastro</h3>
+    <h3 style="margin-top:0">Cadastro</h3>
     <label class="check"><input type="checkbox" id="pidToggle"> Pedir o <b>ID da plataforma</b> no cadastro</label>
     <p class="hint">Ativado: o campo aparece e é obrigatório para novos jogadores. Desativado: o campo some do cadastro. Quem já se cadastrou continua com o ID salvo.</p>
     <div id="signupMsg" class="msg"></div>
+
+    <h3>💾 Backup</h3>
+    <p class="hint">Baixa uma cópia completa do banco (jogadores, tokens, prêmios, giros e convites). Faça isso com frequência e guarde em lugar seguro: o arquivo tem dados pessoais dos jogadores.</p>
+    <a class="btn primary" href="/api/admin/backup" download>Baixar backup agora</a>
   </section>
 
   <!-- Afiliados -->

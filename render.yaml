@@ -1,0 +1,24 @@
+# Render: New + → Blueprint → escolha o repositório giro-premiado
+services:
+  - type: web
+    name: giro-premiado
+    runtime: docker
+    plan: starter            # o plano grátis não tem disco permanente (os dados seriam apagados)
+    healthCheckPath: /healthz
+    disk:
+      name: dados
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DB_PATH
+        value: /data/giro.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_USER
+        sync: false          # o Render pede para você digitar
+      - key: ADMIN_PASSWORD
+        sync: false          # o Render pede para você digitar (12+ caracteres)

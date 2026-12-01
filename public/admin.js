@@ -260,7 +260,7 @@ const EVENT_NAMES = {
   account_locked: ['🔒 Conta travada', 'bad'], duplicate_platform_id: ['♊ ID da plataforma repetido', 'bad'],
   rate_limited: ['⏱️ Excesso de tentativas', 'wait'], admin_login_failed: ['🛑 Senha do admin errada', 'bad'],
   admin_2fa_failed: ['🛑 Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['✅ 2FA do admin ativado', 'ok'],
-  admin_2fa_reset: ['♻️ 2FA do admin resetado', 'wait'], admin_logout_all: ['🚪 Admin saiu de todos', 'ok'],
+  admin_2fa_reset: ['♻️ 2FA do admin resetado', 'wait'], admin_backup: ['💾 Backup baixado', 'ok'], admin_logout_all: ['🚪 Admin saiu de todos', 'ok'],
   referral_review: ['🔎 Convite suspeito (em análise)', 'wait'], referral_approved: ['✅ Convite aprovado', 'ok'],
   referral_rejected: ['❌ Convite recusado', 'bad'],
   user_blocked: ['⛔ Usuário bloqueado', 'wait'], user_unblocked: ['✅ Usuário desbloqueado', 'ok'],

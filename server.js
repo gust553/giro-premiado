@@ -59,6 +59,9 @@ app.use('/api', (req, res, next) => {
 });
 app.use(express.static(path.join(__dirname, 'public')));
 
+// usado pela hospedagem para saber se o site está no ar
+app.get('/healthz', (req, res) => { db.prepare('SELECT 1').get(); res.type('text').send('ok'); });
+
 // ---------- helpers ----------
 const baseCookie = { httpOnly: true, sameSite: 'lax', secure: IS_PROD };
 
@@ -523,6 +526,27 @@ app.patch('/api/admin/spins/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// backup: baixa uma cópia completa do banco de dados
+app.get('/api/admin/backup', (req, res) => {
+  const fs = require('fs'), os = require('os');
+  const file = path.join(os.tmpdir(), `giro-backup-${Date.now()}.db`);
+  try {
+    db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    af.logEvent('admin_backup', { req });
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    res.download(file, `giro-premiado-backup-${stamp}.db`, () => fs.unlink(file, () => {}));
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Não foi possível gerar o backup.' });
+  }
+});
+
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
-app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));
+const server = app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));
+
+// desligamento limpo quando a hospedagem reinicia o site (não corrompe o banco)
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+  server.close(() => { try { db.close(); } catch {} process.exit(0); });
+  setTimeout(() => process.exit(0), 8000).unref();
+});

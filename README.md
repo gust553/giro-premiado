@@ -88,7 +88,38 @@ A aba **🛡️ Antifraude** mostra contas ligadas (mesmo aparelho ou mesma rede
 
 Todos os limites podem ser ajustados no `.env` (veja `.env.example`). Se o site ficar atrás de proxy ou CDN (Cloudflare, Nginx, Railway, Render), defina `TRUST_PROXY=1`, senão todos os jogadores aparecem com o mesmo IP.
 
-## Produção
+## Publicar na internet
 
-- Use `NODE_ENV=production` e HTTPS (os cookies de login passam a ser `secure`).
-- Rode atrás de um proxy (Nginx, Caddy) ou numa plataforma como Railway/Render com disco persistente para o arquivo do banco (`giro.db`).
+O projeto já vem pronto para **Railway** ou **Render** (arquivos `railway.json`, `render.yaml` e `Dockerfile`). Os dois exigem um plano pago com **disco permanente**: sem disco, todos os cadastros são apagados a cada atualização.
+
+### Variáveis obrigatórias
+
+| Variável | Valor |
+|---|---|
+| `NODE_ENV` | `production` |
+| `TRUST_PROXY` | `1` |
+| `DB_PATH` | `/data/giro.db` |
+| `JWT_SECRET` | texto aleatório com 64+ caracteres (gere em https://www.random.org/strings ou com `openssl rand -hex 32`) |
+| `ADMIN_USER` | seu usuário do painel |
+| `ADMIN_PASSWORD` | senha forte, 12+ caracteres |
+
+### Railway (cerca de US$ 5/mês)
+1. Em https://railway.com, entre com o GitHub → **New Project** → **Deploy from GitHub repo** → `giro-premiado`.
+2. No serviço criado: **Variables** → adicione as variáveis da tabela.
+3. Clique com o botão direito no serviço → **Attach volume** → caminho `/data`.
+4. **Settings → Networking → Generate Domain** para ganhar o endereço `.up.railway.app` (ou conecte seu domínio).
+
+### Render (cerca de US$ 7/mês + disco)
+1. Em https://render.com, entre com o GitHub → **New + → Blueprint** → `giro-premiado`.
+2. O Render lê o `render.yaml`, cria o disco em `/data`, gera o `JWT_SECRET` e pede `ADMIN_USER` e `ADMIN_PASSWORD`.
+3. Clique em **Apply**. O endereço `.onrender.com` aparece no painel.
+
+### Depois de publicar
+1. Abra `https://SEU-ENDERECO/admin` e ative o Google Authenticator.
+2. Em **⚙️ Configurações**, baixe um backup para testar.
+3. Cadastre os prêmios, o canal de resgate e o modo de afiliados.
+
+Cada `git push` na branch `main` publica a nova versão sozinho. O site responde em `/healthz` para a hospedagem saber se está no ar.
+
+### Backup
+No admin, **⚙️ Configurações → Baixar backup agora** gera uma cópia completa do banco. Faça com frequência: o arquivo tem dados pessoais dos jogadores, então guarde em lugar seguro.
