@@ -9,6 +9,12 @@
 <link rel="preload" href="/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Giro Premiado">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="play">
@@ -76,6 +82,13 @@
   <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-vibrate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M3 9v6M21 9v6"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8l4 10h12l4-10-6 4-4-7-4 7z"/><path d="M6 21h12"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol>
   <symbol id="i-frown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M16 16s-1.5-2-4-2-4 2-4 2M9 9h.01M15 9h.01"/></symbol>
 </svg>
 
@@ -87,6 +100,7 @@
       <svg class="brand-mark"><use href="#i-logo"/></svg>
       <span class="brand-name">Giro <span>Premiado</span></span>
     </a>
+    <span class="season-chip hidden" id="seasonChip"></span>
     <div class="top-actions">
       <div id="userBar" class="top-actions hidden">
         <button class="balance" id="balanceBtn" title="Seu saldo de coins · comprar mais">
@@ -97,9 +111,25 @@
       </div>
       <button class="icon-btn" id="muteBtn" title="Som" aria-label="Som"><svg class="i"><use href="#i-sound"/></svg></button>
       <button class="icon-btn hidden" id="logoutBtn" title="Sair" aria-label="Sair"><svg class="i"><use href="#i-logout"/></svg></button>
+      <div class="menu-wrap">
+        <button class="icon-btn" id="menuBtn" title="Menu" aria-label="Menu" aria-expanded="false"><svg class="i"><use href="#i-menu"/></svg><span class="menu-dot hidden" id="menuDot"></span></button>
+        <div class="menu-panel hidden" id="menuPanel" role="menu">
+          <button class="menu-item" id="mInstall" role="menuitem"><svg class="i"><use href="#i-download"/></svg><span><b>Instalar app</b><small>Ícone na tela inicial, abre em tela cheia</small></span></button>
+          <button class="menu-item" id="mPush" role="menuitem"><svg class="i"><use href="#i-bell"/></svg><span><b id="mPushLabel">Ativar notificações</b><small id="mPushSub">Avisos da Roleta Lendária, bônus e compras</small></span></button>
+          <button class="menu-item" id="mSound" role="menuitem"><svg class="i"><use href="#i-sound"/></svg><span><b>Som</b><small>Efeitos sonoros do jogo</small></span><span class="switch" id="mSoundSw"></span></button>
+          <button class="menu-item" id="mVibrate" role="menuitem"><svg class="i"><use href="#i-vibrate"/></svg><span><b>Vibração</b><small>O celular vibra durante o giro</small></span><span class="switch" id="mVibrateSw"></span></button>
+          <button class="menu-item" id="mLimits" role="menuitem"><svg class="i"><use href="#i-wallet"/></svg><span><b>Limite de gastos</b><small>Defina quanto pode gastar por dia e por mês</small></span></button>
+        </div>
+      </div>
     </div>
   </div>
 </header>
+
+<div class="legend-banner hidden" id="legendBanner">
+  <svg class="i"><use href="#i-crown"/></svg>
+  <span><b>ROLETA LENDÁRIA NO AR</b><span class="lb-sub" id="legendSub"></span></span>
+  <span class="lb-time" id="legendTime"></span>
+</div>
 
 <div class="ticker hidden" id="ticker">
   <span class="live"><i></i>AO VIVO</span>
@@ -231,6 +261,86 @@
 
 <div id="toast" class="toast hidden" role="status"></div>
 
+<!-- suspense no fim do giro -->
+<div class="suspense-fx" id="suspenseFx" aria-hidden="true"></div>
+
+<!-- BIG WIN -->
+<div id="bigWin" class="big-win hidden" role="dialog" aria-label="Mega vitória">
+  <div class="bw-burst"></div>
+  <div class="bw-rain" id="bigWinRain"></div>
+  <div class="bw-content">
+    <div class="bw-kicker">PRÊMIO GRANDE</div>
+    <div class="bw-title"><span>MEGA</span><span>VITÓRIA</span></div>
+    <div class="bw-prize" id="bigWinPrize"></div>
+    <div class="bw-tap">toque para continuar</div>
+  </div>
+</div>
+
+<!-- Roleta Lendária: alerta quando aparece -->
+<div id="legendModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Roleta Lendária">
+  <div class="legend-card">
+    <div class="legend-rays"></div>
+    <div class="legend-inner">
+      <div class="legend-crown"><svg class="i"><use href="#i-crown"/></svg></div>
+      <div class="res-kicker">EVENTO RARO</div>
+      <h2 class="legend-title">A ROLETA LENDÁRIA APARECEU!</h2>
+      <p class="muted">Prêmios maiores por tempo limitado. Termina em <b id="legendModalTime"></b>.</p>
+      <div class="legend-prizes" id="legendPrizes"></div>
+      <button class="btn primary block lg" id="legendGo">Girar na Lendária</button>
+      <button class="btn ghost block" id="legendClose">Agora não</button>
+    </div>
+  </div>
+</div>
+
+<!-- Limite de gastos -->
+<div id="limitsModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Limite de gastos">
+  <div class="sheet">
+    <button class="sheet-close" id="limitsClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
+    <div class="sheet-head">
+      <span class="sheet-ic"><svg class="i"><use href="#i-wallet"/></svg></span>
+      <h2>Limite de gastos</h2>
+      <p class="muted">Defina quanto você pode gastar em coins. Compras acima do limite são bloqueadas.</p>
+    </div>
+    <div class="limit-usage" id="limitUsage"></div>
+    <form id="limitsForm" class="form">
+      <div class="grid-2">
+        <div class="field"><label for="limDay">Limite por dia (R$)</label><input id="limDay" name="day" inputmode="decimal" placeholder="Sem limite"></div>
+        <div class="field"><label for="limMonth">Limite por mês (R$)</label><input id="limMonth" name="month" inputmode="decimal" placeholder="Sem limite"></div>
+      </div>
+      <p class="muted small">Diminuir o limite vale na hora. Aumentar ou remover só vale depois de 24 horas, para você decidir com calma.</p>
+      <div class="limit-next hidden" id="limitNext"></div>
+      <button class="btn primary block lg">Salvar limite</button>
+      <div id="limitsMsg" class="msg"></div>
+    </form>
+  </div>
+</div>
+
+<!-- Instalar no iPhone -->
+<div id="iosModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Instalar no iPhone">
+  <div class="sheet">
+    <button class="sheet-close" id="iosClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
+    <div class="sheet-head">
+      <img src="/icons/icon-192.png" alt="" class="app-icon">
+      <h2>Instalar no iPhone</h2>
+      <p class="muted">Em 3 toques o Giro Premiado vira um app na sua tela de início.</p>
+    </div>
+    <ol class="steps">
+      <li>Abra este site no <b>Safari</b>.</li>
+      <li>Toque em <b>Compartilhar</b> <svg class="i"><use href="#i-share"/></svg> na barra de baixo.</li>
+      <li>Escolha <b>Adicionar à Tela de Início</b> e toque em <b>Adicionar</b>.</li>
+    </ol>
+    <button class="btn primary block" id="iosOk">Entendi</button>
+  </div>
+</div>
+
+<!-- convites discretos (aparecem uma vez) -->
+<div class="nudge hidden" id="nudge">
+  <svg class="i" id="nudgeIcon"><use href="#i-bell"/></svg>
+  <div><b id="nudgeTitle"></b><small id="nudgeText"></small></div>
+  <button class="btn sm primary" id="nudgeYes"></button>
+  <button class="nudge-x" id="nudgeNo" aria-label="Agora não"><svg class="i"><use href="#i-x"/></svg></button>
+</div>
+
 <!-- Caixa de presente (aparece de surpresa) -->
 <button id="giftFloat" class="gift-float hidden" aria-label="Abrir caixa de presente">
   <span class="gift-glow"></span>
@@ -345,6 +455,7 @@
 
 <script src="/wheel.js"></script>
 <script src="/announce.js"></script>
+<script src="/fx.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

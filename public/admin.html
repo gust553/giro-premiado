@@ -59,6 +59,7 @@
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
     <button data-tab="bonus">Bônus</button>
+    <button data-tab="events">Eventos</button>
     <button data-tab="ads">Anúncios</button>
     <button data-tab="redeem">Resgate do prêmio</button>
     <button data-tab="signup">Configurações</button>
@@ -87,8 +88,10 @@
         <div><label>Quantidade em estoque</label><input name="quantity" type="number" min="0" placeholder="vazio = ilimitado"></div>
         <div><label>Probabilidade (%)</label><input name="probability" type="number" min="0" max="100" step="0.01" required></div>
         <div><label>Cor na roleta</label><input name="color" type="color" value="#f59e0b"></div>
+        <div><label>Em qual roleta</label><select name="wheel"><option value="normal">Roleta normal</option><option value="legendary">Roleta Lendária</option></select></div>
         <div><label><input type="checkbox" name="is_loss"> É "não ganhou nada"</label>
-             <label><input type="checkbox" name="active" checked> Ativo na roleta</label></div>
+             <label><input type="checkbox" name="active" checked> Ativo na roleta</label>
+             <label><input type="checkbox" name="big"> BIG WIN (comemoração em tela cheia)</label></div>
         <div class="row"><button class="btn primary">Salvar</button><button type="button" class="btn ghost" id="prizeCancel">Cancelar</button></div>
       </form>
       <div id="prizeMsg" class="msg"></div>
@@ -218,6 +221,69 @@
         <label class="check"><input type="checkbox" name="affiliateOnPurchase"> Compras também geram comissão para afiliados (modo % por níveis)</label>
         <button class="btn primary" style="margin-top:14px">Salvar</button>
         <span id="shopMsg" class="msg"></span>
+      </form>
+    </div>
+  </section>
+
+  <!-- Eventos -->
+  <section data-panel="events" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">Roleta Lendária</h3>
+        <span id="legendStatus"></span>
+      </div>
+      <p class="hint">Uma roleta especial, com prêmios maiores, que aparece por tempo limitado. Quando ela entra no ar, todos os jogadores online veem um alerta e quem ativou as notificações recebe um aviso no celular. Os prêmios dela são cadastrados em <b>Prêmios & Probabilidades</b>, escolhendo "Roleta Lendária".</p>
+      <div class="row" style="margin:6px 0 4px">
+        <input id="legendMinutes" type="number" min="1" max="1440" placeholder="minutos" style="width:120px">
+        <button class="btn primary" id="legendStart">Ativar agora</button>
+        <button class="btn danger" id="legendStop">Encerrar</button>
+        <span id="legendMsg" class="msg"></span>
+      </div>
+      <form id="legendForm">
+        <div class="grid-form">
+          <div><label>Duração padrão (minutos)</label><input name="duration" type="number" min="1" max="1440"></div>
+          <div><label>Custo por giro na Lendária (coins)</label><input name="cost" type="number" min="1" max="1000"></div>
+        </div>
+        <label class="check"><input type="checkbox" name="autoEnabled"> Aparecer sozinha, de surpresa</label>
+        <div class="grid-form">
+          <div><label>Chance por hora (%)</label><input name="autoChance" type="number" min="1" max="100"></div>
+          <div><label>Intervalo mínimo entre aparições (horas)</label><input name="autoCooldownH" type="number" min="1" max="720"></div>
+        </div>
+        <p class="hint" id="legendEstimate"></p>
+        <button class="btn primary">Salvar configuração</button>
+        <span id="legendCfgMsg" class="msg"></span>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">Tema sazonal</h3>
+      <p class="hint">Muda as cores, as luzes da roleta, os sons e coloca efeitos no fundo (neve no Natal, fogos no Ano Novo, confete no Carnaval, morcegos no Halloween).</p>
+      <div class="grid-form">
+        <div><label>Tema</label><select id="themeMode">
+          <option value="auto">Automático pela data</option>
+          <option value="off">Desligado</option>
+          <option value="natal">Natal (forçar agora)</option>
+          <option value="anonovo">Ano Novo (forçar agora)</option>
+          <option value="carnaval">Carnaval (forçar agora)</option>
+          <option value="halloween">Halloween (forçar agora)</option>
+        </select></div>
+      </div>
+      <p class="hint" id="themeInfo"></p>
+      <p class="hint">Datas automáticas: Natal de 1 a 26/12 · Ano Novo de 27/12 a 2/1 · Carnaval de sexta a quarta-feira de cinzas (calculado a cada ano) · Halloween de 24 a 31/10.</p>
+      <span id="themeMsg" class="msg"></span>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Notificações no celular</h3>
+      <p class="hint" id="pushInfo"></p>
+      <p class="hint">Envios automáticos: quando a Roleta Lendária aparece (para todos), quando o bônus de boas-vindas é liberado e quando uma compra é aprovada (para o jogador).</p>
+      <form id="pushForm">
+        <div class="grid-form">
+          <div><label>Título</label><input name="title" maxlength="60" placeholder="Ex.: Promoção relâmpago!"></div>
+          <div><label>Mensagem</label><input name="body" maxlength="160" placeholder="Ex.: Pacotes com 40% de desconto até meia-noite."></div>
+        </div>
+        <button class="btn primary" style="margin-top:12px">Enviar para todos</button>
+        <span id="pushMsg" class="msg"></span>
       </form>
     </div>
   </section>

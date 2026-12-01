@@ -62,7 +62,7 @@ $('#logoutAllBtn').onclick = async () => {
 document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
-  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements, bonus: loadBonus })[b.dataset.tab]();
+  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements, bonus: loadBonus, events: loadEvents })[b.dataset.tab]();
 });
 
 async function loadStats() {
@@ -135,15 +135,17 @@ $('#usersBody').onclick = async e => {
 async function loadPrizes() {
   prizes = await api('/api/admin/prizes');
   const live = prizes.filter(p => p.active && p.probability > 0 && (p.quantity === null || p.quantity > 0));
-  const liveTotal = live.reduce((s, p) => s + p.probability, 0);
+  // cada roleta (normal e Lendária) tem as próprias chances
+  const liveTotal = w => live.filter(p => p.wheel === w).reduce((s, p) => s + p.probability, 0);
   $('#prizesBody').innerHTML = prizes.map(p => {
-    const isLive = live.includes(p);
-    const real = isLive && liveTotal ? (p.probability / liveTotal * 100).toFixed(2) + '%' : '—';
+    const isLive = live.includes(p), tot = liveTotal(p.wheel);
+    const real = isLive && tot ? (p.probability / tot * 100).toFixed(2) + '%' : '—';
     const status = !p.active ? '<span class="badge bad">Inativo</span>'
       : p.quantity === 0 ? '<span class="badge wait">Esgotado</span>'
       : p.probability <= 0 ? '<span class="badge wait">0% chance</span>' : '<span class="badge ok">Na roleta</span>';
     return `<tr data-id="${p.id}">
-      <td><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${p.is_loss ? ' <small class="hint">(não ganhou)</small>' : ''}</td>
+      <td><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${p.is_loss ? ' <small class="hint">(não ganhou)</small>' : ''}
+        ${p.wheel === 'legendary' ? ' <span class="badge legend">Lendária</span>' : ''}${p.big ? ' <span class="badge wait">BIG WIN</span>' : ''}</td>
       <td>${p.quantity === null ? '∞ ilimitado' : p.quantity}</td>
       <td>${p.probability}%</td>
       <td>${real}</td>
@@ -153,9 +155,13 @@ async function loadPrizes() {
     </tr>`;
   }).join('') || '<tr><td colspan="7" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
 
-  const total = prizes.filter(p => p.active).reduce((s, p) => s + p.probability, 0);
-  $('#probTotal').innerHTML = `Soma das probabilidades (ativos): <b style="color:${Math.abs(total - 100) < 0.001 ? 'var(--ok)' : 'var(--gold)'}">${+total.toFixed(2)}%</b>` +
-    (Math.abs(total - 100) < 0.001 ? ' ' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").');
+  const sumLine = (w, label) => {
+    const total = prizes.filter(p => p.active && p.wheel === w).reduce((s, p) => s + p.probability, 0);
+    if (w === 'legendary' && !total) return '';
+    return `<div>${label}: soma das probabilidades (ativos) <b style="color:${Math.abs(total - 100) < 0.001 ? 'var(--ok)' : 'var(--gold)'}">${+total.toFixed(2)}%</b>` +
+      (Math.abs(total - 100) < 0.001 ? '' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").') + '</div>';
+  };
+  $('#probTotal').innerHTML = sumLine('normal', 'Roleta normal') + sumLine('legendary', 'Roleta Lendária');
 }
 
 function resetPrizeForm() {
@@ -168,7 +174,7 @@ $('#prizeForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   const body = { name: f.name.value, quantity: f.quantity.value, probability: f.probability.value,
-                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked };
+                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked, wheel: f.wheel.value, big: f.big.checked };
   try {
     await api(f.id.value ? `/api/admin/prizes/${f.id.value}` : '/api/admin/prizes', { method: f.id.value ? 'PUT' : 'POST', body });
     $('#prizeMsg').className = 'msg ok'; $('#prizeMsg').textContent = 'Prêmio salvo!';
@@ -183,6 +189,7 @@ $('#prizesBody').onclick = async e => {
     const f = $('#prizeForm');
     f.id.value = p.id; f.name.value = p.name; f.quantity.value = p.quantity ?? ''; f.probability.value = p.probability;
     f.color.value = p.color; f.is_loss.checked = !!p.is_loss; f.active.checked = !!p.active;
+    f.wheel.value = p.wheel || 'normal'; f.big.checked = !!p.big;
     $('#prizeFormTitle').textContent = 'Editar prêmio'; f.scrollIntoView({ behavior: 'smooth' });
   } else if (confirm(`Excluir "${p.name}"?`)) {
     const r = await api(`/api/admin/prizes/${p.id}`, { method: 'DELETE' });
@@ -263,7 +270,7 @@ const EVENT_NAMES = {
   account_locked: ['Conta travada', 'bad'], duplicate_platform_id: ['ID da plataforma repetido', 'bad'],
   rate_limited: ['⏱Excesso de tentativas', 'wait'], admin_login_failed: ['Senha do admin errada', 'bad'],
   admin_2fa_failed: ['Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['2FA do admin ativado', 'ok'],
-  welcome_bonus: ['Bônus de boas-vindas pago', 'ok'], gift_claimed: ['Caixa de presente aberta', 'ok'],
+  welcome_bonus: ['Bônus de boas-vindas pago', 'ok'], legend_start: ['Roleta Lendária no ar', 'ok'], push_broadcast: ['Notificação enviada', 'ok'], gift_claimed: ['Caixa de presente aberta', 'ok'],
   purchase_paid: ['Compra paga', 'ok'], purchase_rejected: ['Compra recusada', 'bad'], purchase_mismatch: ['Pagamento não confere', 'bad'],
   mp_webhook_invalid: ['Aviso falso do Mercado Pago', 'bad'],
   admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
@@ -744,6 +751,70 @@ $('#bonusForm').onsubmit = async e => {
   GIFT_FIELDS.forEach(k => body[k] = f[k].value);
   try { await api('/api/admin/bonus', { method: 'PUT', body }); $('#bonusMsg').className = 'msg ok'; $('#bonusMsg').textContent = '  Salvo!'; loadBonus(); }
   catch (err) { $('#bonusMsg').className = 'msg err'; $('#bonusMsg').textContent = '  ' + err.message; }
+};
+
+// ---------- eventos: Roleta Lendária, tema e notificações ----------
+const THEME_NAMES = { natal: 'Natal', anonovo: 'Ano Novo', carnaval: 'Carnaval', halloween: 'Halloween' };
+let legendTimer;
+async function loadEvents() {
+  const d = await api('/api/admin/events'), L = d.legend, f = $('#legendForm');
+  ['duration', 'cost', 'autoChance', 'autoCooldownH'].forEach(k => f[k].value = L[k]);
+  f.autoEnabled.checked = L.autoEnabled;
+  $('#legendMinutes').value = L.duration;
+  paintLegendEstimate();
+  clearInterval(legendTimer);
+  const paint = () => {
+    const left = L.until ? Math.max(0, Math.round((new Date(L.until) - Date.now()) / 1000)) : 0;
+    $('#legendStatus').innerHTML = left
+      ? `<span class="badge legend">No ar · termina em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</span>`
+      : `<span class="badge wait">Fora do ar</span> <small class="hint">${L.prizes} prêmio(s) na Lendária</small>`;
+    $('#legendStop').disabled = !left;
+    if (L.until && !left) loadEvents();
+  };
+  paint(); legendTimer = setInterval(paint, 1000);
+  $('#themeMode').value = d.theme.mode;
+  $('#themeInfo').innerHTML = `Tema ativo agora: <b>${d.theme.active ? THEME_NAMES[d.theme.active] : 'nenhum'}</b>` +
+    (d.theme.mode === 'auto' ? '' : ` · pela data seria: ${d.theme.auto ? THEME_NAMES[d.theme.auto] : 'nenhum'}`);
+  $('#pushInfo').innerHTML = `<b>${d.push.subscribers}</b> aparelho(s) com notificações ativas. Os jogadores ativam pelo menu do site (no iPhone, só com o app instalado).`;
+}
+function paintLegendEstimate() {
+  const f = $('#legendForm');
+  if (!f.autoEnabled.checked) return ($('#legendEstimate').textContent = 'Desligado: a Lendária só aparece quando você clicar em "Ativar agora".');
+  const ch = Number(f.autoChance.value) || 0, cd = Number(f.autoCooldownH.value) || 1;
+  const avgWait = ch ? 100 / ch : Infinity;
+  $('#legendEstimate').textContent = `Em média, aparece a cada ~${Math.round(cd + avgWait)} horas (nunca antes de ${cd} h desde a última).`;
+}
+$('#legendForm').addEventListener('input', paintLegendEstimate);
+$('#legendForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const legend = { duration: f.duration.value, cost: f.cost.value, autoEnabled: f.autoEnabled.checked, autoChance: f.autoChance.value, autoCooldownH: f.autoCooldownH.value };
+  try { await api('/api/admin/events', { method: 'PUT', body: { legend } }); $('#legendCfgMsg').className = 'msg ok'; $('#legendCfgMsg').textContent = '  Salvo!'; loadEvents(); }
+  catch (err) { $('#legendCfgMsg').className = 'msg err'; $('#legendCfgMsg').textContent = '  ' + err.message; }
+};
+$('#legendStart').onclick = async () => {
+  try {
+    await api('/api/admin/legend/start', { method: 'POST', body: { minutes: Number($('#legendMinutes').value) || undefined } });
+    $('#legendMsg').className = 'msg ok'; $('#legendMsg').textContent = '  A Roleta Lendária está no ar!'; loadEvents();
+  } catch (err) { $('#legendMsg').className = 'msg err'; $('#legendMsg').textContent = '  ' + err.message; }
+};
+$('#legendStop').onclick = async () => {
+  if (!confirm('Encerrar a Roleta Lendária agora?')) return;
+  await api('/api/admin/legend/stop', { method: 'POST' }); $('#legendMsg').textContent = ''; loadEvents();
+};
+$('#themeMode').onchange = async e => {
+  try { await api('/api/admin/events', { method: 'PUT', body: { theme: e.target.value } }); $('#themeMsg').className = 'msg ok'; $('#themeMsg').textContent = 'Tema salvo!'; loadEvents(); }
+  catch (err) { $('#themeMsg').className = 'msg err'; $('#themeMsg').textContent = err.message; }
+};
+$('#pushForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (!confirm('Enviar esta notificação para todos os aparelhos inscritos?')) return;
+  try {
+    const r = await api('/api/admin/push/send', { method: 'POST', body: { title: f.title.value, body: f.body.value } });
+    $('#pushMsg').className = 'msg ok'; $('#pushMsg').textContent = `  Enviada para ${r.ok} aparelho(s).` + (r.failed ? ` ${r.failed} falharam.` : '');
+    f.reset(); loadEvents();
+  } catch (err) { $('#pushMsg').className = 'msg err'; $('#pushMsg').textContent = '  ' + err.message; }
 };
 
 async function init() {

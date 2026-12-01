@@ -6,6 +6,8 @@ const pix = require('./pix');
 const mp = require('./mercadopago');
 const af = require('./antifraud');
 const aff = require('./affiliates');
+const limits = require('./limits');
+const push = require('./push');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS packages (
@@ -204,6 +206,7 @@ function markPaid(orderId, how, req) {
     db.prepare('INSERT INTO token_log (user_id, amount, reason) VALUES (?, ?, ?)').run(o.user_id, o.tokens, `compra ${o.code}`);
     if (getConfig().affiliateOnPurchase) aff.onTokensGranted(o.user_id, o.tokens);
     af.logEvent('purchase_paid', { req, userId: o.user_id, detail: `${o.code} · ${o.tokens} coins · R$ ${(o.amount_cents / 100).toFixed(2)} · ${how}` });
+    setImmediate(() => push.toUser(o.user_id, { title: 'Pagamento confirmado!', body: `+${o.tokens} coins já estão no seu saldo. Boa sorte!`, url: '/', tag: 'order-' + o.code }).catch(() => {}));
     return true;
   });
 }
@@ -223,6 +226,8 @@ async function createOrder(user, { packageId, quantity }, req) {
     pkg = listPackages().find(p => p.id === Number(packageId));
     if (!pkg) throw fail(404, 'Pacote indisponível.');
   }
+  // limite de gastos que o próprio jogador definiu
+  limits.check(user.id, pkg.price_cents);
   // antifraude: no máximo 3 pedidos em aberto por conta
   const open = db.prepare(`SELECT COUNT(*) c FROM orders WHERE user_id = ? AND status IN ('pending','claimed')`).get(user.id).c;
   if (open >= 3) throw fail(429, 'Você já tem pedidos em aberto. Pague ou cancele um deles antes de fazer outro.');

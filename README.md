@@ -83,6 +83,23 @@ Na aba **Bônus** do admin:
 - **Boas-vindas:** coins que cada jogador novo ganha. A tela de entrada mostra "Cadastre-se e ganhe X coins". Libere **quando você aprovar a conta** (recomendado, evita contas falsas) ou **na hora do cadastro**. Cada conta recebe uma única vez.
 - **Caixas de presente surpresa:** uma caixa animada aparece no canto da tela do jogador; ao tocar, ela abre e os coins caem no saldo. Você define mínimo e máximo de coins por caixa, chance de aparecer, de quanto em quanto tempo sortear, máximo por jogador por dia, orçamento diário total e em quanto tempo a caixa some. O sorteio é feito no servidor, só contas aprovadas recebem, e recarregar a página não aumenta a chance.
 
+## Eventos e efeitos
+
+Aba **Eventos** do admin:
+
+- **Roleta Lendária:** roleta especial (aro de platina e violeta) com prêmios próprios, por tempo limitado. Cadastre os prêmios em *Prêmios & Probabilidades* escolhendo "Roleta Lendária". Ative na hora ("Ativar agora") ou deixe aparecer sozinha (chance por hora e intervalo mínimo). Pode custar mais coins por giro. Todos os jogadores online veem um alerta e uma faixa com contagem regressiva.
+- **Temas sazonais:** Natal (1 a 26/12, neve e pisca-pisca), Ano Novo (27/12 a 2/1, fogos), Carnaval (sexta a quarta de cinzas, calculado todo ano, confete e bandeirinhas) e Halloween (24 a 31/10, morcegos, lua e névoa). Automático pela data ou forçado pelo admin. Mudam cores, luzes da roleta e sons.
+- **Notificações no celular:** o jogador ativa pelo menu. Avisos automáticos quando a Lendária aparece, quando o bônus de boas-vindas é liberado e quando uma compra é aprovada; e você pode enviar uma mensagem para todos. No iPhone, só com o app instalado na tela de início.
+
+Efeitos no jogo:
+- **BIG WIN:** marque um prêmio como "BIG WIN" e, ao sair, aparece "MEGA VITÓRIA" em tela cheia com chuva de coins.
+- **Suspense:** no fim de todo giro, a roleta aproxima, o resto da tela escurece e um som de coração acelera.
+- **Sons e vibração:** só efeitos sonoros (sem vozes); o celular vibra a cada fatia e na vitória (Android; o iPhone não permite pelo navegador). O jogador liga/desliga no menu.
+
+Para o jogador (menu ☰):
+- **Instalar app:** vira um app com ícone na tela inicial, em tela cheia (no iPhone, mostra o passo a passo).
+- **Limite de gastos:** limite por dia e por mês em reais; compras acima são bloqueadas. Diminuir vale na hora; aumentar ou remover só depois de 24 horas.
+
 ## Anúncios (popup)
 
 No admin, aba **Anúncios**, crie popups que aparecem ao entrar no site, a cada recarga da página e logo depois do login.

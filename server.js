@@ -13,6 +13,9 @@ const aff = require('./affiliates');
 const shop = require('./shop');
 const ann = require('./announcements');
 const bonus = require('./bonus');
+const events = require('./events');
+const push = require('./push');
+const limits = require('./limits');
 const mp = require('./mercadopago');
 
 const PORT = process.env.PORT || 3000;
@@ -107,10 +110,12 @@ function publicUser(u) {
 }
 
 // Prêmios que aparecem na roleta e podem sair: ativos, com estoque e probabilidade > 0
-function wheelPrizes() {
-  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity FROM prizes
-    WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) ORDER BY id`).all();
+// kind: 'normal' (roleta de sempre) ou 'legendary' (Roleta Lendária)
+function wheelPrizes(kind = 'normal') {
+  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big FROM prizes
+    WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) AND wheel = ? ORDER BY id`).all(kind);
 }
+const publicPrize = p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss });
 
 // ---------- resgate ----------
 function redeemConfig() {
@@ -258,7 +263,8 @@ app.get('/api/announcements', (req, res) => {
 app.get('/api/config', (req, res) => {
   const b = bonus.getConfig();
   res.json({ siteName: SITE_NAME, platformId: pidRequired(), shop: shop.getConfig().enabled,
-    welcome: b.welcomeAmount ? { amount: b.welcomeAmount, onApproval: b.welcomeMode === 'on_approval' } : null });
+    welcome: b.welcomeAmount ? { amount: b.welcomeAmount, onApproval: b.welcomeMode === 'on_approval' } : null,
+    theme: events.themeConfig().active });
 });
 
 // ---------- loja de tokens ----------
@@ -300,7 +306,32 @@ app.get('/api/ref/:code', (req, res) => {
 app.get('/api/affiliate', requireUser, (req, res) => res.json(aff.userSummary(req.user)));
 
 app.get('/api/wheel', (req, res) => {
-  res.json(wheelPrizes().map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })));
+  res.json(wheelPrizes(req.query.kind === 'legendary' ? 'legendary' : 'normal').map(publicPrize));
+});
+
+// evento do momento (Roleta Lendária) e tema sazonal
+app.get('/api/event', (req, res) => {
+  const until = events.legendUntil();
+  const lp = until ? wheelPrizes('legendary') : [];
+  res.json({
+    legendary: until && lp.length ? { until: until.toISOString(), cost: events.legendConfig().cost, prizes: lp.map(publicPrize) } : null,
+    theme: events.themeConfig().active,
+  });
+});
+
+// notificações no celular
+app.get('/api/push/key', (req, res) => res.json({ key: push.publicKey() }));
+app.post('/api/push/subscribe', af.limit('push_sub', 20, 3600_000), requireUser, (req, res) => {
+  try { push.subscribe(req.user.id, req.body?.subscription); res.json({ ok: true }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/push/unsubscribe', requireUser, (req, res) => { push.unsubscribe(req.body?.endpoint, req.user.id); res.json({ ok: true }); });
+
+// limite de gastos do jogador
+app.get('/api/limits', requireUser, (req, res) => res.json(limits.status(req.user.id)));
+app.put('/api/limits', af.limit('limits', 20, 3600_000), requireUser, (req, res) => {
+  try { res.json(limits.setLimits(req.user.id, req.body || {})); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
@@ -310,9 +341,12 @@ app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
     const result = tx(() => {
       const user = db.prepare('SELECT tokens, blocked FROM users WHERE id = ?').get(req.user.id);
       if (user.blocked) throw fail(403, 'Sua conta está bloqueada.');
-      if (user.tokens < 1) throw fail(400, 'Você não tem coins para girar.');
+      // Roleta Lendária no ar? usa os prêmios dela e o custo dela
+      const legendary = !!events.legendUntil() && events.legendaryPrizes().length > 0;
+      const cost = legendary ? events.legendConfig().cost : 1;
+      if (user.tokens < cost) throw fail(400, legendary ? `A Roleta Lendária custa ${cost} coins por giro.` : 'Você não tem coins para girar.');
 
-      const prizes = wheelPrizes();
+      const prizes = wheelPrizes(legendary ? 'legendary' : 'normal');
       const total = prizes.reduce((s, p) => s + p.probability, 0);
       if (!prizes.length || total <= 0) throw fail(503, 'A roleta está sem prêmios no momento.');
 
@@ -322,19 +356,20 @@ app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
       for (const p of prizes) { if (r < p.probability) { prize = p; break; } r -= p.probability; }
 
       // só desconta se ainda houver token (evita saldo negativo com cliques simultâneos)
-      const dec = db.prepare('UPDATE users SET tokens = tokens - 1 WHERE id = ? AND tokens > 0').run(req.user.id);
+      const dec = db.prepare('UPDATE users SET tokens = tokens - ? WHERE id = ? AND tokens >= ?').run(cost, req.user.id, cost);
       if (!dec.changes) throw fail(400, 'Você não tem coins para girar.');
       if (prize.quantity !== null) db.prepare('UPDATE prizes SET quantity = quantity - 1 WHERE id = ? AND quantity > 0').run(prize.id);
       const code = prize.is_loss ? null : af.redeemCode();
-      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device);
+      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device, legendary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device, legendary ? 1 : 0);
       const spin = { id: Number(ins.lastInsertRowid), code, prize_name: prize.name, is_loss: prize.is_loss };
 
       // devolve a lista exatamente como estava na hora do giro para a animação parar no lugar certo
       return {
-        prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss },
-        wheel: prizes.map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })),
-        tokens: user.tokens - 1,
+        prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss, big: !!prize.big && !prize.is_loss },
+        wheel: prizes.map(publicPrize),
+        legendary, cost,
+        tokens: user.tokens - cost,
         code,
         redeem: redeemFor(req.user, spin),
       };
@@ -504,6 +539,35 @@ app.post('/api/admin/shop/orders/:id/sync', async (req, res) => {
   catch (e) { res.status(502).json({ error: e.message }); }
 });
 
+// eventos: Roleta Lendária, tema sazonal e notificações
+app.get('/api/admin/events', (req, res) => {
+  const until = events.legendUntil();
+  res.json({ legend: { ...events.legendConfig(), until: until && until.toISOString(), prizes: events.legendaryPrizes().length },
+    theme: events.themeConfig(), push: { subscribers: push.count() } });
+});
+app.put('/api/admin/events', (req, res) => {
+  try {
+    if (req.body?.legend) events.setLegendConfig(req.body.legend);
+    if (req.body?.theme) events.setTheme(String(req.body.theme));
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/legend/start', (req, res) => {
+  try {
+    const raw = req.body?.minutes, min = raw === undefined || raw === null || raw === '' ? undefined : Number(raw);
+    if (min !== undefined && (!Number.isInteger(min) || min < 1 || min > 1440)) return res.status(400).json({ error: 'Duração inválida (1 a 1440 minutos).' });
+    res.json({ ok: true, until: events.startLegend(min, 'admin').toISOString() });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/legend/stop', (req, res) => { events.stopLegend(); res.json({ ok: true }); });
+app.post('/api/admin/push/send', af.limit('admin_push', 10, 3600_000), async (req, res) => {
+  const title = String(req.body?.title || '').trim().slice(0, 60), body = String(req.body?.body || '').trim().slice(0, 160);
+  if (!title) return res.status(400).json({ error: 'Escreva o título da notificação.' });
+  const r = await push.toAll({ title, body, url: '/', tag: 'admin-' + Date.now() });
+  af.logEvent('push_broadcast', { req, detail: `${title} · ${r.ok} entregues` });
+  res.json(r);
+});
+
 // bônus
 app.get('/api/admin/bonus', (req, res) => res.json(bonus.adminOverview()));
 app.put('/api/admin/bonus', (req, res) => {
@@ -556,7 +620,8 @@ function validPrize(b) {
   if (quantity !== null && (!Number.isInteger(quantity) || quantity < 0)) return { error: 'Quantidade inválida.' };
   const probability = Number(b.probability);
   if (!Number.isFinite(probability) || probability < 0 || probability > 100) return { error: 'Probabilidade deve ser entre 0 e 100.' };
-  return { name, color, quantity, probability, is_loss: b.is_loss ? 1 : 0, active: b.active === false ? 0 : 1 };
+  return { name, color, quantity, probability, is_loss: b.is_loss ? 1 : 0, active: b.active === false ? 0 : 1,
+    wheel: b.wheel === 'legendary' ? 'legendary' : 'normal', big: b.big && !b.is_loss ? 1 : 0 };
 }
 
 app.get('/api/admin/prizes', (req, res) => {
@@ -566,16 +631,16 @@ app.get('/api/admin/prizes', (req, res) => {
 app.post('/api/admin/prizes', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
-  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active);
+  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big);
   res.json({ ok: true });
 });
 
 app.put('/api/admin/prizes/:id', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
-  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=? WHERE id=?')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, req.params.id);
+  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=?, wheel=?, big=? WHERE id=?')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, req.params.id);
   if (!r.changes) return res.status(404).json({ error: 'Prêmio não encontrado.' });
   res.json({ ok: true });
 });
@@ -651,6 +716,12 @@ app.get('/api/admin/backup', (req, res) => {
 });
 
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+
+// quando a Roleta Lendária aparece, avisa todo mundo que ativou as notificações
+events.setOnStart(until => {
+  const min = Math.max(1, Math.round((until - Date.now()) / 60000));
+  push.toAll({ title: 'A ROLETA LENDÁRIA APARECEU!', body: `Prêmios maiores por apenas ${min} minutos. Corra para girar!`, url: '/', tag: 'legend' }).catch(() => {});
+});
 
 // erros de leitura do pedido (arquivo grande demais, JSON quebrado) viram mensagens claras
 app.use((err, req, res, next) => {

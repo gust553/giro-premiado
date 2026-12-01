@@ -1,0 +1,173 @@
+// Efeitos especiais: temas sazonais, BIG WIN em tela cheia, app instalável e notificações.
+
+// ---------- temas sazonais ----------
+const Season = {
+  THEMES: {
+    natal:     { greet: 'Feliz Natal!',      bulbs: ['#ff4d5e', '#4ade80', '#ffffff', '#ffe08a'], confetti: ['#ff4d5e', '#4ade80', '#ffffff', '#f2c46d'] },
+    anonovo:   { greet: 'Feliz Ano Novo!',   bulbs: ['#ffffff', '#ffe08a', '#e5e7eb', '#f2c46d'], confetti: ['#ffffff', '#f2c46d', '#e5e7eb', '#ffe7a8'] },
+    carnaval:  { greet: 'É Carnaval!',       bulbs: ['#ff3d8b', '#22d3ee', '#facc15', '#a3e635', '#c084fc'], confetti: ['#ff3d8b', '#22d3ee', '#facc15', '#a3e635', '#c084fc', '#fb923c'] },
+    halloween: { greet: 'Feliz Halloween!',  bulbs: ['#fb923c', '#a855f7', '#fde047'], confetti: ['#fb923c', '#a855f7', '#111827', '#fde047'] },
+  },
+  current: null, canvas: null, parts: [], raf: 0, lastBurst: 0,
+
+  apply(theme, wheels = []) {
+    const t = this.THEMES[theme] ? theme : null;
+    if (t === this.current) return;
+    this.current = t;
+    document.body.dataset.season = t || '';
+    const chip = document.getElementById('seasonChip');
+    if (chip) { chip.classList.toggle('hidden', !t); if (t) chip.textContent = this.THEMES[t].greet; }
+    wheels.forEach(w => w.setBulbColors(t ? this.THEMES[t].bulbs : null));
+    Sfx.theme = t;
+    confetti.colors = t ? this.THEMES[t].confetti : null;
+    this.start();
+  },
+
+  // partículas leves no fundo (neve, fogos, confete, morcegos)
+  start() {
+    cancelAnimationFrame(this.raf); this.parts = [];
+    if (!this.current || matchMedia('(prefers-reduced-motion: reduce)').matches) { this.canvas?.remove(); this.canvas = null; return; }
+    if (!this.canvas) { this.canvas = document.createElement('canvas'); this.canvas.className = 'season-fx'; document.body.appendChild(this.canvas); }
+    const cv = this.canvas, ctx = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
+    const resize = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
+    if (this.onResize) removeEventListener('resize', this.onResize);
+    this.onResize = resize; resize(); addEventListener('resize', resize);
+    const theme = this.current, W = () => cv.width, H = () => cv.height, rnd = (a, b) => a + Math.random() * (b - a);
+    const spawn = () => {
+      if (theme === 'natal') return { x: rnd(0, W()), y: -10, r: rnd(1.6, 4.6) * dpr, vy: rnd(.5, 1.4) * dpr, vx: rnd(-.3, .3) * dpr, sway: rnd(0, 6.28) };
+      if (theme === 'carnaval') return { x: rnd(0, W()), y: -10, w: rnd(6, 12) * dpr, h: rnd(3, 5) * dpr, vy: rnd(.8, 1.8) * dpr, vx: rnd(-.5, .5) * dpr, rot: rnd(0, 6), vr: rnd(-.1, .1), c: this.THEMES.carnaval.confetti[(Math.random() * 6) | 0] };
+      if (theme === 'halloween') return { x: -60, y: rnd(H() * .1, H() * .65), s: rnd(1.6, 2.8) * dpr, vx: rnd(1.4, 2.6) * dpr, flap: rnd(0, 6), bat: true };
+      return null;
+    };
+    const max = theme === 'natal' ? 140 : theme === 'carnaval' ? 120 : theme === 'halloween' ? 9 : 0;
+    // começa já com o céu cheio (neve e confete espalhados pela tela)
+    if (theme === 'natal' || theme === 'carnaval') for (let i = 0; i < max * .7; i++) { const q = spawn(); q.y = rnd(0, H()); this.parts.push(q); }
+    if (theme === 'halloween') for (let i = 0; i < 4; i++) { const q = spawn(); q.x = rnd(0, W() * .8); this.parts.push(q); }
+    const frame = now => {
+      ctx.clearRect(0, 0, W(), H());
+      if (this.parts.length < max && Math.random() < (theme === 'halloween' ? .025 : .5)) { const p = spawn(); if (p) this.parts.push(p); }
+      // fogos de Ano Novo a cada ~1,6 s
+      if (theme === 'anonovo' && now - this.lastBurst > 1100) {
+        this.lastBurst = now;
+        const cx = rnd(W() * .1, W() * .9), cy = rnd(H() * .08, H() * .45), col = ['#ffe7a8', '#ffffff', '#f2c46d', '#c4b5fd'][(Math.random() * 4) | 0];
+        for (let i = 0; i < 60; i++) { const a = (i / 60) * 6.283, sp = rnd(1.8, 4.2) * dpr; this.parts.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, c: col, spark: true }); }
+      }
+      this.parts = this.parts.filter(p => {
+        if (p.spark) {
+          p.x += p.vx; p.y += p.vy; p.vy += .03 * dpr; p.vx *= .985; p.life -= .012;
+          ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c; ctx.shadowColor = p.c; ctx.shadowBlur = 8 * dpr;
+          ctx.beginPath(); ctx.arc(p.x, p.y, 2.4 * dpr, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+          return p.life > 0;
+        }
+        if (p.bat) {
+          p.x += p.vx; p.flap += .28; p.y += Math.sin(p.flap * .45) * .7;
+          const f = Math.sin(p.flap);                       // batida das asas
+          ctx.save(); ctx.translate(p.x, p.y); ctx.scale(p.s, p.s);
+          ctx.globalAlpha = .95; ctx.fillStyle = '#1c0a30'; ctx.shadowColor = 'rgba(251,146,60,.9)'; ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(0, -1);
+          // asa esquerda com a borda recortada
+          ctx.quadraticCurveTo(-9, -9 + f * 6, -22, -3 + f * 9);
+          ctx.quadraticCurveTo(-18, 1 + f * 4, -15, 0 + f * 3); ctx.quadraticCurveTo(-12, 4 + f * 2, -8, 2 + f);
+          ctx.quadraticCurveTo(-5, 5, -2, 3);
+          // corpo
+          ctx.quadraticCurveTo(0, 7, 2, 3);
+          // asa direita
+          ctx.quadraticCurveTo(5, 5, 8, 2 + f); ctx.quadraticCurveTo(12, 4 + f * 2, 15, 0 + f * 3);
+          ctx.quadraticCurveTo(18, 1 + f * 4, 22, -3 + f * 9); ctx.quadraticCurveTo(9, -9 + f * 6, 0, -1);
+          ctx.fill();
+          // cabeça com orelhas
+          ctx.beginPath(); ctx.arc(0, -2, 2.6, 0, 6.283); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(-2.2, -3.5); ctx.lineTo(-1.6, -7); ctx.lineTo(-.4, -4); ctx.moveTo(2.2, -3.5); ctx.lineTo(1.6, -7); ctx.lineTo(.4, -4); ctx.fill();
+          ctx.restore();
+          return p.x < W() + 80;
+        }
+        p.y += p.vy; p.x += p.vx;
+        if (theme === 'natal') { p.sway += .02; p.x += Math.sin(p.sway) * .3 * dpr; ctx.globalAlpha = .9; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(255,255,255,.9)'; ctx.shadowBlur = p.r * 2;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0; }
+        else { p.rot += p.vr; ctx.globalAlpha = .75; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); }
+        return p.y < H() + 20;
+      });
+      ctx.globalAlpha = 1;
+      this.raf = requestAnimationFrame(frame);
+    };
+    this.raf = requestAnimationFrame(frame);
+  },
+};
+
+// ---------- BIG WIN em tela cheia ----------
+const BigWin = {
+  show(prizeName) {
+    return new Promise(resolve => {
+      const el = document.getElementById('bigWin');
+      document.getElementById('bigWinPrize').textContent = prizeName;
+      const rain = document.getElementById('bigWinRain');
+      rain.innerHTML = Array.from({ length: 36 }, () => {
+        const x = Math.random() * 100, d = (Math.random() * 1.6).toFixed(2), t = (1.6 + Math.random() * 1.4).toFixed(2), s = (24 + Math.random() * 30) | 0;
+        return `<svg class="bw-coin" style="left:${x}%;width:${s}px;height:${s}px;animation-delay:${d}s;animation-duration:${t}s"><use href="#i-coin"/></svg>`;
+      }).join('');
+      el.classList.remove('hidden'); el.classList.remove('out');
+      Sfx.bigWin(); confetti(5000);
+      let done = false;
+      const finish = () => {
+        if (done) return; done = true;
+        el.classList.add('out');
+        setTimeout(() => { el.classList.add('hidden'); rain.innerHTML = ''; resolve(); }, 450);
+      };
+      setTimeout(finish, 4200);
+      el.onclick = finish;
+    });
+  },
+};
+
+// ---------- app instalável ----------
+const Pwa = {
+  deferred: null,
+  standalone: () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+  isIOS: () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+  canInstall() { return !this.standalone() && (!!this.deferred || this.isIOS()); },
+  async install() {
+    if (this.deferred) {
+      this.deferred.prompt();
+      const r = await this.deferred.userChoice.catch(() => ({}));
+      this.deferred = null;
+      return r.outcome === 'accepted' ? 'installed' : 'dismissed';
+    }
+    return this.isIOS() ? 'ios' : 'unavailable';
+  },
+};
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); Pwa.deferred = e; document.dispatchEvent(new Event('pwa-change')); });
+addEventListener('appinstalled', () => { Pwa.deferred = null; document.dispatchEvent(new Event('pwa-change')); });
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
+// ---------- notificações ----------
+const PushClient = {
+  supported: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  // no iPhone, notificação só funciona com o app instalado na tela de início
+  needsInstall: () => Pwa.isIOS() && !Pwa.standalone(),
+  async current() {
+    if (!this.supported()) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return reg.pushManager.getSubscription();
+  },
+  async enable() {
+    if (this.needsInstall()) throw new Error('No iPhone, instale o app na tela de início primeiro (menu → Instalar app). Depois ative as notificações por lá.');
+    if (!this.supported()) throw new Error('Este navegador não aceita notificações.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Você não permitiu as notificações. Dá para liberar nas configurações do navegador.');
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await (await fetch('/api/push/key')).json();
+    const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4));
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, ch => ch.charCodeAt(0)) });
+    const res = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Não foi possível ativar.');
+    return true;
+  },
+  async disable() {
+    const sub = await this.current();
+    if (!sub) return;
+    await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    await sub.unsubscribe();
+  },
+};

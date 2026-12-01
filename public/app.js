@@ -35,11 +35,12 @@ function ago(s) {
 
 // ---------- som ----------
 function paintMute() { $('#muteBtn').innerHTML = ic(Sfx.muted ? 'mute' : 'sound'); $('#muteBtn').title = Sfx.muted ? 'Ativar som' : 'Desativar som'; }
-$('#muteBtn').onclick = () => {
+function toggleMute() {
   Sfx.muted = !Sfx.muted; Sfx.init();
   try { localStorage.setItem('muted', Sfx.muted ? '1' : '0'); } catch {}
-  paintMute();
-};
+  paintMute(); paintMenu();
+}
+$('#muteBtn').onclick = toggleMute;
 paintMute();
 
 // ---------- auth ----------
@@ -66,6 +67,8 @@ function bindForm(form, url) {
       await load();
       showAnnouncements();
       setTimeout(checkGift, 4000);
+      setTimeout(maybeNudge, 9000);
+      paintMenu();
     } catch (err) { $('#authMsg').textContent = err.message; }
     btn.disabled = false;
   };
@@ -77,7 +80,7 @@ const stampForm = () => { if (!$('#registerForm').ts.value) $('#registerForm').t
 $('#registerForm').addEventListener('focusin', stampForm);
 document.querySelector('[data-tab=register]').addEventListener('click', stampForm);
 
-$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; giftNow = null; paintGift(); show(); };
+$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; giftNow = null; paintGift(); show(); paintMenu(); };
 
 // ---------- convite (afiliados) ----------
 const store = {
@@ -172,7 +175,7 @@ async function load() {
     renderHistory(data.spins);
   } catch { me = null; }
   if (me) loadAffiliate();
-  const prizes = await api('/api/wheel').catch(() => []);
+  const prizes = eventState.legendary ? eventState.legendary.prizes : await api('/api/wheel').catch(() => []);
   if (!wheel.spinning) wheel.setPrizes(prizes);
   mini.setPrizes(prizes);
   renderPrizeChips(prizes);
@@ -193,17 +196,19 @@ function show() {
   $('#gameView').classList.toggle('hidden', !me);
   $('#userBar').classList.toggle('hidden', !me);
   $('#logoutBtn').classList.toggle('hidden', !me);
+  $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
   document.body.classList.toggle('logged', !!me);
   if (!me) return;
   $('#tokenCount').textContent = me.tokens;
   $('#tokenChip').textContent = me.tokens;
   $('#verifyBox').classList.toggle('hidden', me.verified);
-  const can = !wheel.spinning && me.tokens > 0 && wheel.prizes.length > 0;
+  const cost = spinCost();
+  const can = !wheel.spinning && me.tokens >= cost && wheel.prizes.length > 0;
   $('#spinBtn').disabled = !can;
   $('#hubBtn').disabled = !can;
   $('#spinBtn').classList.toggle('ready', can);
   $('#wheelWrap').classList.toggle('ready', can);
-  $('#spinSub').textContent = me.tokens > 0 ? `cada giro custa 1 coin · você tem ${me.tokens}` : 'sem coins no momento';
+  $('#spinSub').textContent = me.tokens >= cost ? `cada giro custa ${cost} ${cost === 1 ? 'coin' : 'coins'} · você tem ${me.tokens}` : 'sem coins suficientes';
   $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro da roleta custa 1 coin. Boa sorte!'
     : shopOn ? 'Seus coins acabaram. Compre mais e continue concorrendo.' : 'Seus coins acabaram. Participe das brincadeiras da plataforma para ganhar mais.';
   if (!wheel.spinning) $('#spinMsg').textContent = '';
@@ -213,8 +218,8 @@ function show() {
   $('#verifyShop').classList.toggle('hidden', !shopOn);
   paintWelcomeStatus();
   $('#buyBtn2').classList.toggle('hidden', !shopOn);
-  const buyMode = shopOn && me.tokens < 1 && !wheel.spinning;
-  $('#spinLabel').textContent = buyMode ? 'COMPRAR COINS' : 'GIRAR AGORA';
+  const buyMode = shopOn && me.tokens < cost && !wheel.spinning;
+  $('#spinLabel').textContent = buyMode ? 'COMPRAR COINS' : eventState.legendary ? 'GIRAR NA LENDÁRIA' : 'GIRAR AGORA';
   if (buyMode) {
     $('#spinBtn').disabled = false;
     $('#spinBtn').classList.add('ready');
@@ -250,8 +255,8 @@ $('#history').addEventListener('click', e => {
 
 // ---------- giro ----------
 async function spin() {
-  if (me && me.tokens < 1 && shopOn && !wheel.spinning) return openShop();
-  if (wheel.spinning || !me || me.tokens < 1) return;
+  if (me && me.tokens < spinCost() && shopOn && !wheel.spinning) return openShop();
+  if (wheel.spinning || !me || me.tokens < spinCost()) return;
   Sfx.init(); Sfx.start();
   $('#spinBtn').disabled = true; $('#hubBtn').disabled = true;
   $('#spinBtn').classList.remove('ready'); $('#wheelWrap').classList.remove('ready');
@@ -260,12 +265,20 @@ async function spin() {
   try {
     const r = await api('/api/spin', { method: 'POST' });
     me.tokens = r.tokens; $('#tokenCount').textContent = r.tokens; $('#tokenChip').textContent = r.tokens;
+    wheel.setVariant(r.legendary ? 'legendary' : 'normal');   // o servidor decide qual roleta girou
     wheel.setPrizes(r.wheel);
     $('#spinMsg').textContent = 'Boa sorte...';
-    await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id));
+    // suspense: nos últimos segundos a câmera aproxima, as luzes param e o coração acelera
+    let suspense = false;
+    await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id), 7800, t => {
+      if (!suspense && t >= 0.7) { suspense = true; Suspense.start(); }
+    });
+    Suspense.stop();
     document.body.classList.remove('is-spinning');
+    if (r.prize.big) { wheel.mode = 'win'; await BigWin.show(r.prize.name); }
     showResult(r);
   } catch (err) {
+    Suspense.stop();
     document.body.classList.remove('is-spinning');
     wheel.mode = 'idle';
     $('#spinMsg').textContent = err.message;
@@ -624,6 +637,182 @@ $('#giftDone').onclick = () => { $('#giftModal').classList.add('hidden'); spin()
 // procura caixa ao entrar e de tempos em tempos (o servidor decide se aparece)
 setInterval(checkGift, 120000);
 
+// ---------- suspense no fim do giro ----------
+const Suspense = {
+  timer: null,
+  start() {
+    document.body.classList.add('suspense');
+    let gap = 620;  // batidas cada vez mais rápidas
+    const beat = () => { Sfx.heartbeat(); gap = Math.max(300, gap - 45); this.timer = setTimeout(beat, gap); };
+    beat();
+  },
+  stop() { clearTimeout(this.timer); this.timer = null; document.body.classList.remove('suspense'); },
+};
+
+// ---------- Roleta Lendária ----------
+let eventState = { legendary: null }, legendTimerId = null;
+const spinCost = () => (eventState.legendary ? eventState.legendary.cost : 1);
+
+async function loadEvent() {
+  let ev;
+  try { ev = await api('/api/event'); } catch { return; }
+  const was = eventState.legendary?.until, now = ev.legendary?.until;
+  eventState = ev;
+  if (was !== now) applyLegend();
+  if (ev.theme !== undefined) Season.apply(ev.theme, [wheel, mini]);
+}
+function applyLegend() {
+  const L = eventState.legendary;
+  document.body.classList.toggle('legend-on', !!L);
+  $('#legendBanner').classList.toggle('hidden', !L);
+  [wheel, mini].forEach(w => w.setVariant(L ? 'legendary' : 'normal'));
+  clearInterval(legendTimerId);
+  if (L) {
+    const end = new Date(L.until).getTime();
+    $('#legendSub').textContent = ` · prêmios maiores · ${L.cost} ${L.cost === 1 ? 'coin' : 'coins'} por giro`;
+    const tick = () => {
+      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+      const txt = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      $('#legendTime').textContent = txt; $('#legendModalTime').textContent = txt;
+      if (!s) { eventState.legendary = null; applyLegend(); }
+    };
+    tick(); legendTimerId = setInterval(tick, 1000);
+    // alerta grande uma vez por evento
+    const key = 'legend_seen_' + L.until;
+    if (!store.get(key) && document.querySelectorAll('.modal:not(.hidden)').length === 0) {
+      store.set(key, '1');
+      $('#legendPrizes').innerHTML = L.prizes.filter(p => !p.is_loss).slice(0, 6)
+        .map(p => `<span class="legend-prize" style="--c:${p.color}">${esc(p.name)}</span>`).join('');
+      $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
+      $('#legendModal').classList.remove('hidden');
+      Sfx.init(); Sfx.legend();
+    }
+  }
+  if (me) show();                 // botão e custo mudam na hora
+  if (!wheel.spinning) load();    // e os prêmios da roleta em seguida
+}
+$('#legendGo').onclick = () => {
+  $('#legendModal').classList.add('hidden');
+  if (me) { $('#wheelWrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  else document.querySelector('.auth-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+$('#legendClose').onclick = () => $('#legendModal').classList.add('hidden');
+$('#legendBanner').onclick = () => (me ? $('#wheelWrap') : document.querySelector('.auth-card'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+setInterval(() => { if (document.visibilityState === 'visible') loadEvent(); }, 20000);
+
+// ---------- menu do jogador ----------
+function paintMenu() {
+  $('#mInstall').classList.toggle('hidden', !Pwa.canInstall());
+  $('#mPush').classList.toggle('hidden', !me || !(PushClient.supported() || PushClient.needsInstall()));
+  $('#mVibrate').classList.toggle('hidden', !Haptics.supported);
+  $('#mLimits').classList.toggle('hidden', !me);
+  $('#mSoundSw').classList.toggle('on', !Sfx.muted);
+  $('#mVibrateSw').classList.toggle('on', Haptics.enabled);
+  $('#menuDot').classList.toggle('hidden', !Pwa.canInstall());
+  if (me && PushClient.supported()) PushClient.current().then(sub => {
+    $('#mPushLabel').textContent = sub ? 'Notificações ativas' : 'Ativar notificações';
+    $('#mPushSub').textContent = sub ? 'Toque para desativar' : 'Avisos da Roleta Lendária, bônus e compras';
+    $('#mPush').dataset.on = sub ? '1' : '';
+  }).catch(() => {});
+}
+function toggleMenu(open) {
+  const show = open ?? $('#menuPanel').classList.contains('hidden');
+  $('#menuPanel').classList.toggle('hidden', !show);
+  $('#menuBtn').setAttribute('aria-expanded', String(show));
+  if (show) paintMenu();
+}
+$('#menuBtn').onclick = e => { e.stopPropagation(); toggleMenu(); };
+document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) toggleMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleMenu(false); });
+document.addEventListener('pwa-change', paintMenu);
+
+async function installApp() {
+  toggleMenu(false);
+  const r = await Pwa.install();
+  if (r === 'ios') $('#iosModal').classList.remove('hidden');
+  else if (r === 'installed') toast('App instalado! Procure o Giro Premiado na sua tela inicial.', 'download');
+  paintMenu();
+}
+$('#mInstall').onclick = installApp;
+$('#iosClose').onclick = $('#iosOk').onclick = () => $('#iosModal').classList.add('hidden');
+
+async function togglePush() {
+  toggleMenu(false);
+  try {
+    if ($('#mPush').dataset.on) { await PushClient.disable(); toast('Notificações desativadas.', 'bell'); }
+    else { await PushClient.enable(); toast('Pronto! Você será avisado da Roleta Lendária, bônus e compras.', 'bell'); }
+  } catch (err) { toast(err.message, 'info'); }
+  paintMenu();
+}
+$('#mPush').onclick = togglePush;
+$('#mSound').onclick = toggleMute;
+$('#mVibrate').onclick = () => {
+  Haptics.enabled = !Haptics.enabled;
+  try { localStorage.setItem('vibrate', Haptics.enabled ? '1' : '0'); } catch {}
+  if (Haptics.enabled) Haptics.buzz([40]);
+  paintMenu();
+};
+
+// ---------- limite de gastos ----------
+const reais = c => (c / 100).toFixed(2).replace('.', ',');
+async function openLimits() {
+  toggleMenu(false);
+  let st;
+  try { st = await api('/api/limits'); } catch (err) { return toast(err.message, 'info'); }
+  paintLimits(st);
+  $('#limitsMsg').textContent = '';
+  $('#limitsModal').classList.remove('hidden');
+}
+function paintLimits(st) {
+  $('#limDay').value = st.day ? reais(st.day) : '';
+  $('#limMonth').value = st.month ? reais(st.month) : '';
+  const row = (label, used, lim) => {
+    const pct = lim ? Math.min(100, Math.round(used / lim * 100)) : 0;
+    return `<div class="lu-row"><div class="lu-top"><span>${label}</span><span><b>R$ ${reais(used)}</b>${lim ? ` de R$ ${reais(lim)}` : ' · sem limite'}</span></div>
+      ${lim ? `<div class="lu-bar"><i style="width:${pct}%" class="${pct >= 90 ? 'hot' : ''}"></i></div>` : ''}</div>`;
+  };
+  $('#limitUsage').innerHTML = row('Gasto hoje', st.spent.day, st.day) + row('Gasto este mês', st.spent.month, st.month);
+  const n = st.next;
+  $('#limitNext').classList.toggle('hidden', !n);
+  if (n) {
+    const when = new Date(n.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const fmt = v => (v === -1 ? 'sem limite' : `R$ ${reais(v)}`);
+    const parts = [n.day !== null && `diário → ${fmt(n.day)}`, n.month !== null && `mensal → ${fmt(n.month)}`].filter(Boolean).join(' · ');
+    $('#limitNext').innerHTML = `${ic('clock')}<span>Mudança agendada: ${parts}. Vale a partir de <b>${when}</b>.</span>`;
+  }
+}
+$('#mLimits').onclick = openLimits;
+$('#limitsClose').onclick = () => $('#limitsModal').classList.add('hidden');
+$('#limitsForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const st = await api('/api/limits', { method: 'PUT', body: { day: $('#limDay').value, month: $('#limMonth').value } });
+    paintLimits(st);
+    $('#limitsMsg').className = 'msg ok';
+    $('#limitsMsg').textContent = st.scheduled.length && !st.applied.length ? 'Combinado: o aumento vale daqui a 24 horas.'
+      : st.scheduled.length ? 'Salvo! O que ficou mais restrito já vale; o aumento vale daqui a 24 horas.'
+      : st.applied.length ? 'Salvo! O novo limite já está valendo.' : 'Nada mudou.';
+  } catch (err) { $('#limitsMsg').className = 'msg err'; $('#limitsMsg').textContent = err.message; }
+};
+
+// ---------- convites discretos: instalar o app e ativar notificações (uma vez por aparelho) ----------
+function maybeNudge() {
+  if (!me || document.querySelectorAll('.modal:not(.hidden)').length) return;
+  const mobile = matchMedia('(max-width: 820px)').matches;
+  let n = null;
+  if (PushClient.supported() && Notification.permission === 'default' && !store.get('nudge_push'))
+    n = { key: 'nudge_push', icon: 'bell', title: 'Quer ser avisado?', text: 'Receba um alerta quando a Roleta Lendária aparecer.', yes: 'Ativar', go: togglePush };
+  else if (mobile && Pwa.canInstall() && !store.get('nudge_install'))
+    n = { key: 'nudge_install', icon: 'download', title: 'Instale o Giro Premiado', text: 'Abra direto da tela inicial, em tela cheia.', yes: 'Instalar', go: installApp };
+  if (!n) return;
+  store.set(n.key, '1');
+  $('#nudgeIcon').innerHTML = `<use href="#i-${n.icon}"/>`;
+  $('#nudgeTitle').textContent = n.title; $('#nudgeText').textContent = n.text; $('#nudgeYes').textContent = n.yes;
+  $('#nudgeYes').onclick = () => { $('#nudge').classList.add('hidden'); n.go(); };
+  $('#nudge').classList.remove('hidden');
+}
+$('#nudgeNo').onclick = () => $('#nudge').classList.add('hidden');
+
 // mostra o campo "ID da plataforma" só quando ativado no admin
 async function loadConfig() {
   try {
@@ -632,11 +821,12 @@ async function loadConfig() {
     shopOn = !!c.shop;
     welcomeCfg = c.welcome;
     paintWelcomeOffer();
+    Season.apply(c.theme, [wheel, mini]);
     if (me) show();
     $('#registerForm').platform_id.required = c.platformId;
   } catch {}
 }
 
 loadConfig();
-load().then(captureRef).then(showAnnouncements).then(() => setTimeout(checkGift, 4000));
+loadEvent().then(load).then(captureRef).then(showAnnouncements).then(() => { setTimeout(checkGift, 4000); setTimeout(maybeNudge, 9000); paintMenu(); });
 loadWinners();

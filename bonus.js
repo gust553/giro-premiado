@@ -93,6 +93,7 @@ function giveWelcome(userId, req) {
   db.prepare('UPDATE users SET welcome_given = 1 WHERE id = ?').run(userId);
   credit(userId, u.welcome_bonus, 'bônus de boas-vindas');
   af.logEvent('welcome_bonus', { req, userId, detail: `${u.welcome_bonus} coins` });
+  setImmediate(() => require('./push').toUser(userId, { title: 'Seu bônus chegou!', body: `+${u.welcome_bonus} coins de boas-vindas na sua conta.`, url: '/', tag: 'welcome' }).catch(() => {}));
 }
 function welcomeStatus(user) {
   if (!user.welcome_bonus) return null;
