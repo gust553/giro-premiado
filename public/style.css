@@ -186,7 +186,7 @@ input[type=color] { padding: 3px; height: 46px; cursor: pointer; }
 .features { grid-area: feat; }
 .hero-title { margin-top: 18px; font-size: clamp(38px, 5.4vw, 64px); line-height: 1.04; font-weight: 700; letter-spacing: -.035em; }
 .hero-sub { margin: 18px 0 0; max-width: 520px; color: var(--muted); font-size: 17px; line-height: 1.6; }
-.features { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.features { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .features li { display: flex; gap: 10px; align-items: flex-start; padding: 14px; border-radius: 14px; background: rgba(255,255,255,.025); border: 1px solid var(--line); }
 .features b { display: block; font-size: 14px; font-weight: 600; }
 .features small { color: var(--muted); font-size: 12px; line-height: 1.4; }
