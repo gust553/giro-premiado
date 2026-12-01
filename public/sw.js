@@ -1,6 +1,6 @@
 // Service worker do Giro Premiado: permite instalar como app, funciona sem internet (tela básica)
 // e recebe as notificações. Sempre busca a versão nova na rede primeiro (nunca prende o site numa versão antiga).
-const CACHE = 'giro-v3';
+const CACHE = 'giro-v4';
 const SHELL = ['/', '/style.css', '/app.js', '/wheel.js', '/music.js', '/announce.js', '/favicon.svg', '/icons/icon-192.png',
   '/fonts/sora-latin-wght-normal.woff2', '/fonts/inter-latin-wght-normal.woff2'];
 
