@@ -1,7 +1,7 @@
 // Service worker do Giro Premiado: permite instalar como app, funciona sem internet (tela básica)
 // e recebe as notificações. A página sempre vem da rede primeiro (nunca prende o site numa versão antiga);
 // CSS/JS com impressão digital (?v=...) nunca mudam, então saem direto do aparelho (abre na hora).
-const CACHE = 'giro-v5';
+const CACHE = 'giro-v6';
 const SHELL = ['/', '/icons/icon-192.png', '/fonts/sora-latin-wght-normal.woff2', '/fonts/inter-latin-wght-normal.woff2'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   // API, mídia, admin e outros sites: sempre direto na rede
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/') || url.pathname.startsWith('/admin')) return;
   const save = res => {
-    if (res.ok && res.type === 'basic') {
+    // arquivo versionado só é guardado se o servidor confirmar que é daquela versão (cabeçalho "immutable")
+    if (res.ok && res.type === 'basic' && (!url.search || /immutable/.test(res.headers.get('cache-control') || ''))) {
       const copy = res.clone();
       caches.open(CACHE).then(async c => {
         // guarda só a versão atual de cada arquivo (apaga as antigas do mesmo arquivo)

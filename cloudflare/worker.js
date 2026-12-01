@@ -68,7 +68,10 @@ export default {
       const html = new TextDecoder().decode(f.body).replace(/(src|href)="(\/[\w.-]+\.(?:js|css|svg))"/g, (m, a, u) => u === '/sw.js' ? m : `${a}="${u}?v=${v}"`);
       return withHeaders(new Response(request.method === 'HEAD' ? null : html, { headers: { 'Content-Type': f.type } }), { 'Cache-Control': 'no-cache' });
     }
-    const cache = url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : /^\/(fonts|icons)\//.test(p) ? 'public, max-age=2592000' : 'no-cache';
+    // só manda guardar por 1 ano se a versão pedida for exatamente esta (na troca de versão, uma página antiga pode pedir
+    // um arquivo que já mudou: ele vai, mas sem ficar guardado no aparelho com o nome errado)
+    const v = (env.CF_VERSION_METADATA?.id || 'dev').slice(0, 10), asked = url.searchParams.get('v');
+    const cache = asked ? (asked === v ? 'public, max-age=31536000, immutable' : 'no-store') : /^\/(fonts|icons)\//.test(p) ? 'public, max-age=2592000' : 'no-cache';
     if (request.headers.get('If-None-Match') === f.etag) return withHeaders(new Response(null, { status: 304, headers: { ETag: f.etag } }), { 'Cache-Control': cache });
     return withHeaders(new Response(request.method === 'HEAD' ? null : f.body, { headers: { 'Content-Type': f.type, ETag: f.etag } }), { 'Cache-Control': cache });
   },
