@@ -47,6 +47,11 @@ const withHeaders = (res, extra = {}) => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), p = url.pathname;
+    // um endereço só: www.dominio e *.workers.dev vão para o endereço principal (PUBLIC_URL)
+    const main = env.PUBLIC_URL ? new URL(env.PUBLIC_URL) : null;
+    if (main && url.hostname !== main.hostname && (url.hostname === 'www.' + main.hostname || url.hostname.endsWith('.workers.dev'))) {
+      return Response.redirect(main.origin + p + url.search, 308);
+    }
     // tudo que é dinâmico vai para o servidor do site (Durable Object)
     if (p.startsWith('/api/') || p.startsWith('/media/') || p === '/healthz') {
       return env.GIRO.get(env.GIRO.idFromName('principal')).fetch(request);

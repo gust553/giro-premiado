@@ -181,7 +181,7 @@ Publicar (uma vez):
 4. Segredos (um por vez; cada comando pergunta o valor):
    `npx wrangler secret put JWT_SECRET` · `ADMIN_USER` · `ADMIN_PASSWORD` · `BACKUP_PASSWORD`
    (Mercado Pago, se usar: `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `PUBLIC_URL`)
-5. `npx wrangler deploy` → o site fica em `https://giro-premiado.<sua-conta>.workers.dev` (dá para ligar um domínio depois).
+5. `npx wrangler deploy` → o site fica em `https://giro-premiado.<sua-conta>.workers.dev`. Domínio próprio: ajuste `routes` e `PUBLIC_URL` no `wrangler.jsonc` (o www e o workers.dev passam a redirecionar para ele).
    As páginas (pasta `public/`) vão embutidas no próprio Worker: o `build` do `wrangler.jsonc` gera `cloudflare/static-files.js` sozinho.
 
 Depois, para publicar uma versão nova: `npx wrangler deploy`. Testar no computador: `npx wrangler dev` (variáveis em `.dev.vars`).

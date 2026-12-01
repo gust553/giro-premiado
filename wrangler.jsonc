@@ -16,11 +16,18 @@
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // armazenamento do backup diário criptografado (crie com: npx wrangler r2 bucket create giro-premiado-backups)
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "giro-premiado-backups" }],
-  "vars": { "NODE_ENV": "production", "SITE_NAME": "Giro Premiado" },
+  "vars": { "NODE_ENV": "production", "SITE_NAME": "Giro Premiado",
+            // endereço principal: www e workers.dev redirecionam para ele (um endereço só para login e app instalado)
+            "PUBLIC_URL": "https://giropremiado11.dev" },
+  // domínio próprio (comprado na Cloudflare); o HTTPS é automático
+  "routes": [
+    { "pattern": "giropremiado11.dev", "custom_domain": true },
+    { "pattern": "www.giropremiado11.dev", "custom_domain": true }
+  ],
   // endereço grátis giro-premiado.<conta>.workers.dev ligado; "prévias" de versões desligadas (usariam o mesmo banco)
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true }
   // Segredos (não ficam neste arquivo): npx wrangler secret put JWT_SECRET / ADMIN_USER / ADMIN_PASSWORD / BACKUP_PASSWORD
-  // Opcionais: MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, PUBLIC_URL (Mercado Pago)
+  // Opcionais: MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET (Mercado Pago)
 }
