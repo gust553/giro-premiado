@@ -82,6 +82,7 @@
   <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
@@ -116,7 +117,8 @@
         <div class="menu-panel hidden" id="menuPanel" role="menu">
           <button class="menu-item" id="mInstall" role="menuitem"><svg class="i"><use href="#i-download"/></svg><span><b>Instalar app</b><small>Ícone na tela inicial, abre em tela cheia</small></span></button>
           <button class="menu-item" id="mPush" role="menuitem"><svg class="i"><use href="#i-bell"/></svg><span><b id="mPushLabel">Ativar notificações</b><small id="mPushSub">Avisos da Roleta Lendária, bônus e compras</small></span></button>
-          <button class="menu-item" id="mSound" role="menuitem"><svg class="i"><use href="#i-sound"/></svg><span><b>Som</b><small>Efeitos sonoros do jogo</small></span><span class="switch" id="mSoundSw"></span></button>
+          <button class="menu-item" id="mMusic" role="menuitem"><svg class="i"><use href="#i-music"/></svg><span><b>Música</b><small>Trilha de fundo do lobby</small></span><span class="switch" id="mMusicSw"></span></button>
+          <button class="menu-item" id="mSound" role="menuitem"><svg class="i"><use href="#i-sound"/></svg><span><b>Efeitos sonoros</b><small>Sons da roleta e das vitórias</small></span><span class="switch" id="mSoundSw"></span></button>
           <button class="menu-item" id="mVibrate" role="menuitem"><svg class="i"><use href="#i-vibrate"/></svg><span><b>Vibração</b><small>O celular vibra durante o giro</small></span><span class="switch" id="mVibrateSw"></span></button>
           <button class="menu-item" id="mLimits" role="menuitem"><svg class="i"><use href="#i-wallet"/></svg><span><b>Limite de gastos</b><small>Defina quanto pode gastar por dia e por mês</small></span></button>
         </div>
@@ -265,14 +267,17 @@
 <div class="suspense-fx" id="suspenseFx" aria-hidden="true"></div>
 
 <!-- BIG WIN -->
-<div id="bigWin" class="big-win hidden" role="dialog" aria-label="Mega vitória">
-  <div class="bw-burst"></div>
+<div id="bigWin" class="big-win hidden" role="dialog" aria-label="Prêmio especial">
+  <div class="bw-glow"></div>
+  <div class="bw-streak"></div>
+  <div class="bw-ring"></div>
   <div class="bw-rain" id="bigWinRain"></div>
   <div class="bw-content">
-    <div class="bw-kicker">PRÊMIO GRANDE</div>
-    <div class="bw-title"><span>MEGA</span><span>VITÓRIA</span></div>
-    <div class="bw-prize" id="bigWinPrize"></div>
-    <div class="bw-tap">toque para continuar</div>
+    <div class="bw-eyebrow"><span></span>PRÊMIO ESPECIAL<span></span></div>
+    <div class="bw-label">Você ganhou</div>
+    <div class="bw-prize"><span id="bigWinPrize"></span></div>
+    <div class="bw-sub">Uma conquista para poucos.</div>
+    <div class="bw-tap">Toque para continuar</div>
   </div>
 </div>
 
@@ -454,6 +459,7 @@
 </div>
 
 <script src="/wheel.js"></script>
+<script src="/music.js"></script>
 <script src="/announce.js"></script>
 <script src="/fx.js"></script>
 <script src="/app.js"></script>

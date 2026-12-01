@@ -100,22 +100,28 @@ const BigWin = {
   show(prizeName) {
     return new Promise(resolve => {
       const el = document.getElementById('bigWin');
-      document.getElementById('bigWinPrize').textContent = prizeName;
+      const prize = document.getElementById('bigWinPrize');
+      prize.textContent = prizeName; prize.dataset.text = prizeName;
+      prize.parentElement.style.setProperty('--fs', prizeName.length > 18 ? '.62' : prizeName.length > 11 ? '.8' : '1');
+      // poucas moedas, devagar, com profundidade (as do fundo ficam desfocadas)
       const rain = document.getElementById('bigWinRain');
-      rain.innerHTML = Array.from({ length: 36 }, () => {
-        const x = Math.random() * 100, d = (Math.random() * 1.6).toFixed(2), t = (1.6 + Math.random() * 1.4).toFixed(2), s = (24 + Math.random() * 30) | 0;
-        return `<svg class="bw-coin" style="left:${x}%;width:${s}px;height:${s}px;animation-delay:${d}s;animation-duration:${t}s"><use href="#i-coin"/></svg>`;
+      rain.innerHTML = Array.from({ length: 12 }, (_, i) => {
+        const depth = i % 3, size = [22, 34, 52][depth], blur = [2.5, .8, 0][depth], x = 4 + Math.random() * 92;
+        return `<svg class="bw-coin" style="left:${x}%;width:${size}px;height:${size}px;filter:blur(${blur}px);opacity:${[.45, .75, 1][depth]};`
+          + `animation-delay:${(1 + Math.random() * 2.2).toFixed(2)}s;animation-duration:${(5 - depth + Math.random()).toFixed(2)}s"><use href="#i-coin"/></svg>`;
       }).join('');
-      el.classList.remove('hidden'); el.classList.remove('out');
-      Sfx.bigWin(); confetti(5000);
+      el.classList.remove('hidden', 'out', 'play'); void el.offsetWidth; el.classList.add('play');
+      setTimeout(() => { Wheel.paused = true; }, 500);   // a roleta fica coberta: para de desenhá-la
+      Sfx.bigWin();
+      setTimeout(() => confetti(5200, { container: el, intensity: 1.3 }), 520);   // no momento do impacto
       let done = false;
       const finish = () => {
         if (done) return; done = true;
-        el.classList.add('out');
-        setTimeout(() => { el.classList.add('hidden'); rain.innerHTML = ''; resolve(); }, 450);
+        el.classList.add('out'); Wheel.paused = false;
+        setTimeout(() => { el.classList.add('hidden'); el.classList.remove('play', 'out'); rain.innerHTML = ''; el.querySelectorAll('canvas').forEach(c => c.remove()); resolve(); }, 600);
       };
-      setTimeout(finish, 4200);
-      el.onclick = finish;
+      setTimeout(finish, 5600);
+      setTimeout(() => { el.onclick = finish; }, 900);   // evita fechar por um toque acidental no começo
     });
   },
 };

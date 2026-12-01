@@ -47,7 +47,7 @@ class Wheel {
     }
     const seg = this.segmentAtPointer();
     if (seg !== this.lastSeg) { if (this.spinning) this.onTick(); this.lastSeg = seg; }
-    this.draw(now);
+    if (!Wheel.paused) this.draw(now);   // não desenha enquanto uma tela cheia (BIG WIN) cobre a roleta
     requestAnimationFrame(this.loop.bind(this));
   }
 
@@ -261,14 +261,26 @@ const Sfx = {
   ctx: null,
   theme: null, // timbre do "tic" muda com o tema sazonal
   muted: (() => { try { return localStorage.getItem('muted') === '1'; } catch { return false; } })(),
-  init() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} } this.ctx?.resume?.(); },
+  out: null, // saída principal: tudo passa por um compressor (som mais cheio e mais alto sem estourar)
+  init() {
+    if (!this.ctx) {
+      try {
+        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+        this.out = this.ctx.createGain(); this.out.gain.value = 1.4;
+        this.comp = comp; this.out.connect(comp).connect(this.ctx.destination);
+      } catch {}
+    }
+    this.ctx?.resume?.();
+  },
   tone(freq, dur, type = 'sine', vol = 0.15, when = 0, glideTo = 0) {
     if (this.muted || !this.ctx) return;
     const t = this.ctx.currentTime + when, o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + 0.02);
   },
   noise(dur, vol = 0.1, when = 0, from = 800, to = 4000) {
     if (this.muted || !this.ctx) return;
@@ -278,7 +290,7 @@ const Sfx = {
     src.buffer = buf; f.type = 'bandpass'; f.Q.value = 1.2;
     f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * .3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(this.ctx.destination); src.start(t); src.stop(t + dur);
+    src.connect(f).connect(g).connect(this.out); src.start(t); src.stop(t + dur);
   },
   tick() {
     switch (this.theme) {
@@ -291,18 +303,70 @@ const Sfx = {
     Haptics.tick();
   },
   start() { this.noise(0.55, 0.09, 0, 300, 3000); [330, 495, 660].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.06, i * 0.06)); Haptics.buzz([25]); },
-  heartbeat(i = 0) { this.tone(70, 0.12, 'sine', 0.35); this.tone(62, 0.14, 'sine', 0.28, 0.16); Haptics.buzz([30, 120, 30]); },
+  // batida de coração "tum-tum": corpo grave com queda de tom + harmônico (aparece em alto-falante de celular) + ataque
+  thump(when, vol) {
+    this.tone(130, 0.22, 'sine', vol, when, 42);
+    this.tone(260, 0.10, 'triangle', vol * .45, when, 90);
+    this.noise(0.035, vol * .35, when, 900, 300);
+  },
+  heartbeat(intensity = 0) {
+    if (this.muted || !this.ctx) return;
+    const v = 0.75 + 0.25 * intensity;            // vai ficando mais forte
+    this.thump(0, v); this.thump(0.17 - 0.05 * intensity, v * 0.72);
+    Haptics.buzz([35, 110, 25]);
+  },
+  // tom de suspense: grave tenso que cresce, abre e treme cada vez mais rápido; corta seco no fim
+  suspense(seconds) {
+    if (this.muted || !this.ctx) return { stop() {} };
+    const c = this.ctx, t = c.currentTime, end = t + seconds;
+    const bus = c.createGain(), lp = c.createBiquadFilter(), trem = c.createGain(), lfo = c.createOscillator(), lfoAmt = c.createGain();
+    lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(180, t); lp.frequency.exponentialRampToValueAtTime(2200, end);
+    bus.gain.setValueAtTime(0.0001, t); bus.gain.linearRampToValueAtTime(0.1, t + 0.3); bus.gain.linearRampToValueAtTime(0.34, end); // entra audível e cresce até o fim
+    lfo.frequency.setValueAtTime(3, t); lfo.frequency.exponentialRampToValueAtTime(13, end);   // tremor acelerando
+    lfoAmt.gain.value = 0.45; trem.gain.value = 0.55;
+    lfo.connect(lfoAmt).connect(trem.gain);
+    const oscs = [[55, 'sawtooth', 0], [55, 'sawtooth', 9], [82.41, 'sawtooth', -6], [77.78, 'triangle', 0], [880, 'sine', 0]].map(([f, type, det]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = det;
+      if (f === 880) { o.frequency.exponentialRampToValueAtTime(1244, end); g.gain.value = 0.05; }     // agudo que sobe (tensão)
+      else { o.frequency.exponentialRampToValueAtTime(f * 1.06, end); g.gain.value = type === 'triangle' ? 0.35 : 0.25; }
+      o.connect(g).connect(lp); o.start(t); return o;
+    });
+    lp.connect(trem).connect(bus).connect(this.out); lfo.start(t);
+    let done = false;
+    return {
+      stop: () => {
+        if (done) return; done = true;
+        const n = c.currentTime;
+        bus.gain.cancelScheduledValues(n); bus.gain.setValueAtTime(Math.max(bus.gain.value, 0.0001), n); bus.gain.exponentialRampToValueAtTime(0.0001, n + 0.06);
+        [...oscs, lfo].forEach(o => { try { o.stop(n + 0.1); } catch {} });
+      },
+    };
+  },
+  // acorde que cresce (cordas sintéticas): abre o filtro devagar
+  pad(freqs, dur, vol = .08, when = 0) {
+    if (this.muted || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime + when, f = c.createBiquadFilter(), g = c.createGain();
+    f.type = 'lowpass'; f.Q.value = 1; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3800, t + dur * .45);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + dur * .25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    freqs.forEach(fr => [-7, 7].forEach(det => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.detune.value = det; o.connect(f); o.start(t); o.stop(t + dur + .05); }));
+    f.connect(g).connect(this.out);
+  },
+  // sino: fundamental + parcial inarmônico, decaimento longo
+  bell(freq, when = 0, vol = .09, dur = 1.6) { this.tone(freq, dur, 'sine', vol, when); this.tone(freq * 2.76, dur * .5, 'sine', vol * .3, when); this.tone(freq * 5.4, dur * .25, 'sine', vol * .12, when); },
   win() {
-    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.16, i * 0.11));
-    [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.55, 'sine', 0.12, 0.5 + i * 0.09));
+    this.pad([440, 554.37, 659.25], 1.6, .06);
+    [880, 1108.73, 1318.51, 1760].forEach((f, i) => this.bell(f, .05 + i * .1, .08, 1.3));
     Haptics.buzz([60, 40, 120]);
   },
   bigWin() {
-    this.noise(0.9, 0.12, 0, 200, 6000);
-    [392, 523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.35, 'sawtooth', 0.07, i * 0.09));
-    [1047, 1319, 1568, 2093].forEach((f, i) => this.tone(f, 1.1, 'triangle', 0.13, 0.7 + i * 0.12));
-    for (let i = 0; i < 14; i++) this.tone(2400 + Math.random() * 2400, 0.12, 'sine', 0.04, 1 + i * 0.08); // moedas tilintando
-    Haptics.buzz([100, 50, 100, 50, 300]);
+    // 1) subida (luz atravessando a tela)  2) impacto  3) acorde amplo + sinos
+    this.noise(0.5, 0.1, 0, 300, 7000);
+    this.tone(120, 1.1, 'sine', .9, .5, 32); this.noise(.7, .28, .5, 2500, 120);
+    this.pad([110, 220, 277.18, 329.63, 440, 554.37], 3.2, .09, .5);
+    [880, 1108.73, 1318.51, 1760, 2217.46].forEach((f, i) => this.bell(f, .75 + i * .13, .075, 2));
+    this.bell(3520, 1.6, .05, 2.5);
+    Haptics.buzz([40, 420, 160, 60, 80]);
   },
   lose() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.32, 'sine', 0.1, i * 0.2)); Haptics.buzz([40]); },
   coin() { [1568, 2093, 2637].forEach((f, i) => this.tone(f, 0.18, 'sine', 0.09, i * 0.07)); Haptics.buzz([20, 30, 20]); },
@@ -323,35 +387,75 @@ const Haptics = {
   tick() { const now = performance.now(); if (now - this.last > 45) { this.last = now; this.buzz(8); } },
 };
 
-// ---------- confete ----------
-function confetti(duration = 4500) {
+// ---------- comemoração: folhas de ouro, faíscas e poeira dourada (substitui o confete colorido) ----------
+// confetti(duração, { container, intensity }) — mantém o nome usado no resto do site
+function confetti(duration = 4500, opts = {}) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // com uma janela aberta (resultado, presente...), as partículas ficam atrás do cartão, nunca por cima do texto
+  const box = opts.container || document.querySelector('.modal:not(.hidden)') || document.body, inside = box !== document.body;
   const cv = document.createElement('canvas');
-  cv.className = 'confetti';
-  document.body.appendChild(cv);
+  cv.className = 'confetti' + (inside ? ' inside' : '');
+  box.insertBefore(cv, box.firstChild);
   const ctx = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
   const resize = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
   resize(); addEventListener('resize', resize);
-  const colors = confetti.colors || ['#ffe7a8', '#f2c46d', '#d49a2e', '#fff6dc', '#8b6cff', '#34d39a'];
+  const W = () => cv.width, H = () => cv.height, rnd = (a, b) => a + Math.random() * (b - a);
+  const palette = confetti.colors || ['#fff3cf', '#f6d27e', '#e8b85a', '#c98a1f'];
+  const k = (opts.intensity || 1) * (reduce ? .35 : 1) * Math.min(1.2, Math.max(.6, innerWidth / 1100));
+
+  // brilho pré-desenhado (bem mais leve do que sombra a cada quadro)
+  const glow = document.createElement('canvas'); glow.width = glow.height = 64;
+  const gx = glow.getContext('2d'), gg = gx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gg.addColorStop(0, 'rgba(255,255,255,1)'); gg.addColorStop(.18, 'rgba(255,236,180,.9)'); gg.addColorStop(.45, 'rgba(242,196,109,.25)'); gg.addColorStop(1, 'rgba(242,196,109,0)');
+  gx.fillStyle = gg; gx.fillRect(0, 0, 64, 64);
+
   const parts = [];
-  const burst = (x, y, count) => {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * TAU, s = 6 + Math.random() * 14;
-      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 10, w: 6 + Math.random() * 9, h: 4 + Math.random() * 5,
-        rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 0.4, c: colors[(Math.random() * colors.length) | 0] });
-    }
+  const shade = (hex, f) => { const v = parseInt(hex.slice(1), 16); const c = x => Math.max(0, Math.min(255, Math.round(x * f))); return `rgb(${c(v >> 16)},${c((v >> 8) & 255)},${c(v & 255)})`; };
+  const tones = Object.fromEntries(palette.map(h => [h, Array.from({ length: 12 }, (_, i) => shade(h, .5 + .45 * i / 11))]));
+  const foil = (x, y, angle, speed) => parts.push({ t: 'foil', x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+    w: rnd(4, 7) * dpr, h: rnd(10, 16) * dpr, rot: rnd(0, TAU), vr: rnd(-.08, .08), flip: rnd(0, TAU), vf: rnd(.08, .2), sway: rnd(0, TAU),
+    c: palette[(Math.random() * palette.length) | 0], life: 1 });
+  const spark = (x, y) => parts.push({ t: 'spark', x, y, vx: rnd(-.4, .4) * dpr, vy: rnd(-1.6, -.4) * dpr, r: rnd(6, 16) * dpr, tw: rnd(0, TAU), life: 1, decay: rnd(.006, .014) });
+  const dust = () => parts.push({ t: 'dust', x: rnd(0, W()), y: rnd(-H() * .2, 0), vx: rnd(-.2, .2) * dpr, vy: rnd(.3, .9) * dpr, r: rnd(3, 7) * dpr, tw: rnd(0, TAU), life: 1, decay: rnd(.002, .005) });
+
+  // dois "canhões" nas laterais de baixo, apontados para o centro, e uma chuva suave de cima
+  const cannon = (fromLeft, n) => {
+    const x = fromLeft ? -10 * dpr : W() + 10 * dpr, y = H() * .92;
+    for (let i = 0; i < n; i++) foil(x, y, fromLeft ? rnd(-1.35, -.9) : rnd(-2.25, -1.8), rnd(13, 21) * dpr);
   };
-  burst(cv.width / 2, cv.height * 0.45, 170);
-  setTimeout(() => burst(cv.width * 0.15, cv.height * 0.7, 80), 350);
-  setTimeout(() => burst(cv.width * 0.85, cv.height * 0.7, 80), 650);
+  cannon(true, 40 * k); cannon(false, 40 * k);
+  for (let i = 0; i < 26 * k; i++) spark(W() / 2 + rnd(-W() * .18, W() * .18), H() * rnd(.35, .6));
+  for (let i = 0; i < 40 * k; i++) dust();
+  let rainUntil = performance.now() + duration * .55;
+
   const t0 = performance.now();
   (function frame(now) {
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    for (const p of parts) {
-      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx * dpr * 0.6; p.y += p.vy * dpr * 0.6; p.rot += p.vr;
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
-      ctx.fillRect(-p.w / 2 * dpr, -p.h / 2 * dpr, p.w * dpr, p.h * dpr); ctx.restore();
+    ctx.clearRect(0, 0, W(), H());
+    if (now < rainUntil && Math.random() < .28 * k) foil(rnd(0, W()), -20 * dpr, Math.PI / 2 + rnd(-.3, .3), rnd(1, 3) * dpr);
+    const ending = now - t0 > duration * .7;
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      if (p.t === 'foil') {
+        p.vy += .16 * dpr; p.vx *= .985; p.vy *= .985; p.sway += .05; p.x += p.vx + Math.sin(p.sway) * .6 * dpr; p.y += p.vy;
+        if (p.vy > 2.4 * dpr) p.vy = 2.4 * dpr;           // cai flutuando, como papel metálico
+        p.rot += p.vr; p.flip += p.vf;
+        if (ending) p.life -= .02;
+        const f = Math.cos(p.flip), lit = .5 + .45 * Math.abs(f), cs = Math.cos(p.rot), sn = Math.sin(p.rot);
+        // girar + "virar" (escala vertical) num único cálculo: bem mais leve do que salvar/restaurar o estado
+        ctx.setTransform(cs, sn, -sn * f, cs * f, p.x, p.y); ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = tones[p.c][Math.round((lit - .5) / .45 * 11)]; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        if (Math.abs(f) > .985) { ctx.globalAlpha *= .6; ctx.fillStyle = 'rgba(255,248,225,.8)'; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * .25); } // reflexo rápido
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (p.y > H() + 40 || p.life <= 0) parts.splice(i, 1);
+      } else {
+        p.x += p.vx; p.y += p.vy; p.tw += .15; p.life -= p.decay;
+        const a = Math.max(0, p.life) * (.55 + .45 * Math.sin(p.tw));
+        ctx.globalAlpha = a; ctx.drawImage(glow, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        if (p.life <= 0) parts.splice(i, 1);
+      }
     }
-    if (now - t0 < duration) requestAnimationFrame(frame);
+    ctx.globalAlpha = 1;
+    if (now - t0 < duration + 1200 && parts.length) requestAnimationFrame(frame);
     else { removeEventListener('resize', resize); cv.remove(); }
   })(t0);
 }

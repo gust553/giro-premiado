@@ -38,7 +38,7 @@ function paintMute() { $('#muteBtn').innerHTML = ic(Sfx.muted ? 'mute' : 'sound'
 function toggleMute() {
   Sfx.muted = !Sfx.muted; Sfx.init();
   try { localStorage.setItem('muted', Sfx.muted ? '1' : '0'); } catch {}
-  paintMute(); paintMenu();
+  paintMute(); paintMenu(); Music.refresh();   // o botão do topo silencia tudo (efeitos e música)
 }
 $('#muteBtn').onclick = toggleMute;
 paintMute();
@@ -257,7 +257,7 @@ $('#history').addEventListener('click', e => {
 async function spin() {
   if (me && me.tokens < spinCost() && shopOn && !wheel.spinning) return openShop();
   if (wheel.spinning || !me || me.tokens < spinCost()) return;
-  Sfx.init(); Sfx.start();
+  Sfx.init(); Sfx.start(); Music.duck(.45, .3);
   $('#spinBtn').disabled = true; $('#hubBtn').disabled = true;
   $('#spinBtn').classList.remove('ready'); $('#wheelWrap').classList.remove('ready');
   $('#spinMsg').textContent = '';
@@ -270,15 +270,18 @@ async function spin() {
     $('#spinMsg').textContent = 'Boa sorte...';
     // suspense: nos últimos segundos a câmera aproxima, as luzes param e o coração acelera
     let suspense = false;
-    await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id), 7800, t => {
-      if (!suspense && t >= 0.7) { suspense = true; Suspense.start(); }
+    const SPIN_MS = 7800;
+    await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id), SPIN_MS, t => {
+      if (!suspense && t >= 0.5) { suspense = true; Suspense.start(SPIN_MS * (1 - t)); }
     });
     Suspense.stop();
     document.body.classList.remove('is-spinning');
-    if (r.prize.big) { wheel.mode = 'win'; await BigWin.show(r.prize.name); }
+    if (r.prize.big) { wheel.mode = 'win'; Music.duck(0, .15); await BigWin.show(r.prize.name); }
     showResult(r);
+    setTimeout(() => Music.duck(1, 2.5), 1800);   // volta aos poucos depois do som do resultado
   } catch (err) {
     Suspense.stop();
+    Music.duck(1, 1);
     document.body.classList.remove('is-spinning');
     wheel.mode = 'idle';
     $('#spinMsg').textContent = err.message;
@@ -638,15 +641,26 @@ $('#giftDone').onclick = () => { $('#giftModal').classList.add('hidden'); spin()
 setInterval(checkGift, 120000);
 
 // ---------- suspense no fim do giro ----------
+// começa na metade do giro e vai até o resultado: tom tenso crescendo + coração acelerando (~65 → ~170 bpm)
 const Suspense = {
-  timer: null,
-  start() {
+  timer: null, drone: null,
+  start(ms) {
     document.body.classList.add('suspense');
-    let gap = 620;  // batidas cada vez mais rápidas
-    const beat = () => { Sfx.heartbeat(); gap = Math.max(300, gap - 45); this.timer = setTimeout(beat, gap); };
+    Music.duck(.06, .8);                       // a música quase some para o coração aparecer
+    this.drone = Sfx.suspense(ms / 1000);
+    const t0 = performance.now();
+    const beat = () => {
+      const k = Math.min(1, (performance.now() - t0) / ms);   // 0 → 1 até o fim do giro
+      Sfx.heartbeat(k);
+      this.timer = setTimeout(beat, Math.max(340, 900 - 620 * Math.pow(k, 0.75)));
+    };
     beat();
   },
-  stop() { clearTimeout(this.timer); this.timer = null; document.body.classList.remove('suspense'); },
+  stop() {
+    clearTimeout(this.timer); this.timer = null;
+    this.drone?.stop(); this.drone = null;
+    document.body.classList.remove('suspense');
+  },
 };
 
 // ---------- Roleta Lendária ----------
@@ -707,6 +721,7 @@ function paintMenu() {
   $('#mVibrate').classList.toggle('hidden', !Haptics.supported);
   $('#mLimits').classList.toggle('hidden', !me);
   $('#mSoundSw').classList.toggle('on', !Sfx.muted);
+  $('#mMusicSw').classList.toggle('on', Music.on && !Sfx.muted);
   $('#mVibrateSw').classList.toggle('on', Haptics.enabled);
   $('#menuDot').classList.toggle('hidden', !Pwa.canInstall());
   if (me && PushClient.supported()) PushClient.current().then(sub => {
@@ -746,6 +761,11 @@ async function togglePush() {
 }
 $('#mPush').onclick = togglePush;
 $('#mSound').onclick = toggleMute;
+$('#mMusic').onclick = () => {
+  if (Sfx.muted) { toggleMute(); if (!Music.on) Music.toggle(); }   // som estava todo desligado: liga com a música
+  else Music.toggle();
+  paintMenu();
+};
 $('#mVibrate').onclick = () => {
   Haptics.enabled = !Haptics.enabled;
   try { localStorage.setItem('vibrate', Haptics.enabled ? '1' : '0'); } catch {}

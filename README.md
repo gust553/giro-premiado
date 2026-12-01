@@ -92,8 +92,9 @@ Aba **Eventos** do admin:
 - **Notificações no celular:** o jogador ativa pelo menu. Avisos automáticos quando a Lendária aparece, quando o bônus de boas-vindas é liberado e quando uma compra é aprovada; e você pode enviar uma mensagem para todos. No iPhone, só com o app instalado na tela de início.
 
 Efeitos no jogo:
-- **BIG WIN:** marque um prêmio como "BIG WIN" e, ao sair, aparece "MEGA VITÓRIA" em tela cheia com chuva de coins.
-- **Suspense:** no fim de todo giro, a roleta aproxima, o resto da tela escurece e um som de coração acelera.
+- **BIG WIN:** marque um prêmio como "BIG WIN" e, ao sair, entra uma sequência cinematográfica: a tela escurece, uma linha de luz dourada atravessa o centro e explode, o prêmio surge em dourado metálico com um reflexo de luz, folhas de ouro, poeira dourada e algumas moedas caindo com profundidade.
+- **Suspense:** da metade do giro até o resultado, a roleta aproxima, o resto da tela escurece, um tom grave e tenso cresce e o coração acelera de ~65 para ~170 batidas por minuto; tudo corta seco no resultado.
+- **Música de lobby:** trilha original gerada no próprio navegador (sem arquivos e sem direitos de terceiros), 108 bpm, com refrão que se repete e variações a cada volta. Começa no primeiro toque do jogador, abaixa durante o giro, quase some no suspense, para no BIG WIN e pausa quando o jogador sai da aba. O jogador liga/desliga em ☰ → Música; o botão de som do topo silencia tudo.
 - **Sons e vibração:** só efeitos sonoros (sem vozes); o celular vibra a cada fatia e na vitória (Android; o iPhone não permite pelo navegador). O jogador liga/desliga no menu.
 
 Para o jogador (menu ☰):
