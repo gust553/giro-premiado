@@ -1,0 +1,23 @@
+// Configuração para publicar o Giro Premiado na Cloudflare (Workers + Durable Objects). Passo a passo no README.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "giro-premiado",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // o gerador de QR Code do Pix: usa a versão de servidor (a de navegador precisa de <canvas>)
+  "alias": { "qrcode": "./node_modules/qrcode/lib/server.js" },
+  // páginas, scripts, fontes e ícones (o worker passa primeiro para pôr os cabeçalhos de segurança)
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  // o servidor do site com o banco de dados SQLite permanente
+  "durable_objects": { "bindings": [{ "name": "GIRO", "class_name": "GiroPremiado" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GiroPremiado"] }],
+  // identifica a versão publicada (para o cache dos arquivos)
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  // armazenamento do backup diário criptografado (crie com: npx wrangler r2 bucket create giro-premiado-backups)
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "giro-premiado-backups" }],
+  "vars": { "NODE_ENV": "production", "SITE_NAME": "Giro Premiado" },
+  "observability": { "enabled": true }
+  // Segredos (não ficam neste arquivo): npx wrangler secret put JWT_SECRET / ADMIN_USER / ADMIN_PASSWORD / BACKUP_PASSWORD
+  // Opcionais: MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, PUBLIC_URL (Mercado Pago)
+}

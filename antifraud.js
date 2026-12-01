@@ -20,10 +20,11 @@ function hit(key, limit, windowMs) {
   buckets.set(key, arr);
   return arr.length <= limit;
 }
-setInterval(() => {
+function cleanupBuckets() {
   const now = Date.now();
   for (const [k, arr] of buckets) if (!arr.length || now - arr[arr.length - 1] > 3600_000) buckets.delete(k);
-}, 600_000).unref();
+}
+if (!globalThis.__giroDurable) setInterval(cleanupBuckets, 600_000).unref();   // (na Cloudflare: alarme do Durable Object)
 
 // middleware: limit tentativas por IP em uma janela
 function limit(name, max, windowMs) {
@@ -150,5 +151,5 @@ function linkedGroups() {
 
 module.exports = {
   CFG, limit, hit, deviceMiddleware, touchDevice, checkRegistration, isLocked, loginFailed, loginOk,
-  spinCooldown, redeemCode, logEvent, linkedCounts, linkedGroups,
+  spinCooldown, redeemCode, logEvent, linkedCounts, linkedGroups, cleanupBuckets,
 };

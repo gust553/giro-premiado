@@ -166,6 +166,31 @@ Todos os limites podem ser ajustados no `.env` (veja `.env.example`). Se o site 
 > Planos **grátis** (Render Free e parecidos) não servem para o site de verdade: dormem depois de alguns minutos sem visita
 > e **não têm disco permanente**, então todos os cadastros somem quando o site reinicia.
 
+### Opção Cloudflare (Workers + Durable Objects, US$ 5/mês)
+O mesmo site roda na Cloudflare sem mudar nada para os jogadores (arquivos `wrangler.jsonc` e `cloudflare/`):
+- Nunca dorme, abre rápido no Brasil inteiro e tem a proteção da Cloudflare contra ataques.
+- O banco fica num **Durable Object com SQLite permanente**; a Cloudflare permite voltar o banco a qualquer ponto
+  dos **últimos 30 dias**. Além disso, todo dia uma cópia **criptografada** vai para o **R2** (10 GB grátis).
+- Precisa do plano **Workers Paid (US$ 5/mês)**: no plano grátis cada acesso pode usar só 10 ms de processamento
+  e a conferência de senha do login passa disso.
+
+Publicar (uma vez):
+1. Crie a conta em https://dash.cloudflare.com, assine **Workers Paid** (Workers & Pages → Plans) e ative o **R2**.
+2. `npx wrangler login` (ou um token de API com o modelo *Edit Cloudflare Workers* em `CLOUDFLARE_API_TOKEN`).
+3. `npx wrangler r2 bucket create giro-premiado-backups`
+4. Segredos (um por vez; cada comando pergunta o valor):
+   `npx wrangler secret put JWT_SECRET` · `ADMIN_USER` · `ADMIN_PASSWORD` · `BACKUP_PASSWORD`
+   (Mercado Pago, se usar: `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `PUBLIC_URL`)
+5. `npx wrangler deploy` → o site fica em `https://giro-premiado.<sua-conta>.workers.dev` (dá para ligar um domínio depois).
+
+Depois, para publicar uma versão nova: `npx wrangler deploy`. Testar no computador: `npx wrangler dev` (variáveis em `.dev.vars`).
+
+**Backup na Cloudflare:** o painel mostra o status; **Baixar cópia** gera um arquivo `.sql`. Para transformar qualquer
+cópia (a do R2, `diario-segunda.sql.gz.enc`, ou a baixada) num banco normal: `node restore-backup.js <arquivo>`.
+Para voltar o banco no tempo (até 30 dias), use a recuperação do Durable Object (PITR) descrita na documentação da Cloudflare.
+**Perdeu o celular do Google Authenticator?** Crie o segredo `RESET_2FA` com o valor `sim`, publique, configure de novo
+no `/admin` e depois apague o `RESET_2FA`.
+
 ### Variáveis obrigatórias
 
 | Variável | Valor |

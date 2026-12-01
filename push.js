@@ -63,7 +63,11 @@ async function sendTo(subs, payload) {
   let ok = 0, gone = 0, failed = 0;
   await Promise.all(subs.map(async s => {
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, { TTL: 3600, urgency: 'high' });
+      // a biblioteca criptografa a mensagem e assina (VAPID); o envio é com fetch (igual no Node e na Cloudflare)
+      const d = webpush.generateRequestDetails({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, { TTL: 3600, urgency: 'high' });
+      const headers = { ...d.headers }; delete headers['Content-Length'];
+      const res = await fetch(d.endpoint, { method: d.method, headers, body: d.body, signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw Object.assign(new Error(`serviço de push respondeu ${res.status}`), { statusCode: res.status });
       ok++;
     } catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) { unsubscribe(s.endpoint); gone++; }

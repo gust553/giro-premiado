@@ -78,7 +78,8 @@ function autoTick() {
   if (last && Date.now() - last.getTime() < c.autoCooldownH * 3600_000) return;
   if (crypto.randomInt(1_000_000) < (c.autoChance / 100 / 12) * 1_000_000) startLegend(c.duration, 'automático');
 }
-setInterval(autoTick, 5 * 60_000).unref();
+// (na Cloudflare quem chama o autoTick é o alarme do Durable Object, a cada 5 minutos)
+if (!globalThis.__giroDurable) setInterval(autoTick, 5 * 60_000).unref();
 
 // ---------- temas sazonais ----------
 // Páscoa (algoritmo de Meeus/Jones/Butcher) para achar o Carnaval (47 dias antes)

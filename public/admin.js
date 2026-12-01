@@ -408,7 +408,10 @@ async function loadBackupStatus() {
     ? '<span class="badge wait">Cópia externa desligada</span> Configure o armazenamento externo (veja o guia no README) para não depender só do servidor.'
     : s.last?.offsite === 'enviado' ? `<span class="badge ok">Cópia externa OK</span> enviada criptografada para ${esc(s.offsiteHost)}`
     : `<span class="badge bad">Cópia externa com problema</span> ${esc(s.last?.offsite || 'aguardando o primeiro envio')}`;
-  $('#backupStatus').innerHTML = `${last}<br>${ext}<br>${s.local.length} cópia(s) guardada(s) no servidor.`;
+  const extra = s.platform === 'cloudflare'
+    ? '<span class="badge ok">Recuperação de 30 dias</span> a Cloudflare permite voltar o banco a qualquer momento dos últimos 30 dias.'
+    : `${s.local.length} cópia(s) guardada(s) no servidor.`;
+  $('#backupStatus').innerHTML = `${last}<br>${ext}<br>${extra}`;
 }
 $('#backupRun').onclick = async () => {
   $('#backupRun').disabled = true; $('#backupMsg').className = 'msg'; $('#backupMsg').textContent = 'Fazendo backup...';

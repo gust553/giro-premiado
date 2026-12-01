@@ -1,6 +1,6 @@
 // Anúncios (popup): blocos de título, texto, imagem, áudio, vídeo e botão, com mídia guardada no banco
 const crypto = require('crypto');
-const { db } = require('./db');
+const { db, tx } = require('./db');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS announcements (
@@ -24,7 +24,15 @@ CREATE TABLE IF NOT EXISTS media (
   data BLOB NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- arquivos grandes ficam em pedaços de 2 MB (o banco da Cloudflare aceita no máximo 8 MB por registro)
+CREATE TABLE IF NOT EXISTS media_chunks (
+  media_id TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (media_id, n)
+);
 `);
+const CHUNK = 2 * 1024 * 1024;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -57,15 +65,24 @@ function saveMedia(buf) {
   if (!t) throw fail(415, 'Formato não aceito. Use imagem (JPG, PNG, GIF, WEBP), áudio (MP3, M4A, OGG, WAV) ou vídeo (MP4, WEBM).');
   if (buf.length > LIMITS[t.kind] * 1024 * 1024) throw fail(413, `Arquivo grande demais: ${t.kind === 'image' ? 'imagens' : t.kind === 'audio' ? 'áudios' : 'vídeos'} podem ter até ${LIMITS[t.kind]} MB.`);
   const id = crypto.randomBytes(12).toString('base64url');
-  db.prepare('INSERT INTO media (id, mime, kind, size, data) VALUES (?, ?, ?, ?, ?)').run(id, t.mime, t.kind, buf.length, buf);
+  tx(() => {
+    if (buf.length <= CHUNK) db.prepare('INSERT INTO media (id, mime, kind, size, data) VALUES (?, ?, ?, ?, ?)').run(id, t.mime, t.kind, buf.length, buf);
+    else {
+      db.prepare('INSERT INTO media (id, mime, kind, size, data) VALUES (?, ?, ?, ?, ?)').run(id, t.mime, t.kind, buf.length, Buffer.alloc(0));
+      for (let n = 0, o = 0; o < buf.length; n++, o += CHUNK)
+        db.prepare('INSERT INTO media_chunks (media_id, n, data) VALUES (?, ?, ?)').run(id, n, buf.subarray(o, o + CHUNK));
+    }
+  });
   return { id, kind: t.kind, mime: t.mime, size: buf.length, url: `/media/${id}` };
 }
 
 // entrega a mídia com suporte a "Range" (necessário para vídeo/áudio no iPhone)
 function serveMedia(req, res) {
-  const m = db.prepare('SELECT mime, size, data FROM media WHERE id = ?').get(String(req.params.id));
+  const m = db.prepare('SELECT id, mime, size, data FROM media WHERE id = ?').get(String(req.params.id));
   if (!m) return res.status(404).end();
-  const data = Buffer.from(m.data);
+  let data = Buffer.from(m.data);
+  if (data.length !== m.size)   // guardado em pedaços
+    data = Buffer.concat(db.prepare('SELECT data FROM media_chunks WHERE media_id = ? ORDER BY n').all(m.id).map(c => Buffer.from(c.data)));
   res.set({ 'Content-Type': m.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable' });
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.get('range') || '');
   if (range) {
@@ -85,7 +102,7 @@ function cleanupMedia() {
   for (const a of db.prepare('SELECT blocks FROM announcements').all())
     for (const b of JSON.parse(a.blocks)) if (b.media) used.add(b.media);
   for (const m of db.prepare("SELECT id FROM media WHERE created_at < datetime('now', '-1 hour')").all())
-    if (!used.has(m.id)) db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+    if (!used.has(m.id)) { db.prepare('DELETE FROM media WHERE id = ?').run(m.id); db.prepare('DELETE FROM media_chunks WHERE media_id = ?').run(m.id); }
 }
 
 // ---------- anúncios ----------

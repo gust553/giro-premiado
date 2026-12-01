@@ -8,7 +8,7 @@ const jwt = require('jsonwebtoken');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
-const { db, tx, getSetting, setSetting } = require('./db');
+const { db, tx, getSetting, setSetting, ON_CLOUDFLARE } = require('./db');
 const totp = require('./totp');
 const af = require('./antifraud');
 const aff = require('./affiliates');
@@ -39,7 +39,7 @@ if (weak) {
   console.warn('⚠️  AVISO: ' + msg + ' Em produção o servidor não inicia assim.');
 }
 
-if (IS_PROD && !process.env.TRUST_PROXY)
+if (IS_PROD && !process.env.TRUST_PROXY && !ON_CLOUDFLARE)
   console.warn('⚠️  AVISO: defina TRUST_PROXY=1 quando o site roda atrás da hospedagem/proxy (Render, Railway, Caddy...). ' +
     'Sem isso todos os jogadores parecem ter o mesmo IP e os limites antifraude bloqueiam gente honesta.');
 if (/^(true|\*)$/i.test(process.env.TRUST_PROXY || ''))
@@ -47,7 +47,13 @@ if (/^(true|\*)$/i.test(process.env.TRUST_PROXY || ''))
 
 const app = express();
 app.disable('x-powered-by');
-app.use(compression());   // textos (HTML, CSS, JS, JSON) vão comprimidos: ~4x menos dados no celular
+// (na Cloudflare a compressão é feita pela própria rede dela)
+if (!ON_CLOUDFLARE) app.use(compression());   // textos (HTML, CSS, JS, JSON) vão comprimidos: ~4x menos dados no celular
+// Na Cloudflare o IP real do jogador vem no cabeçalho CF-Connecting-IP, que a Cloudflare preenche (o jogador não consegue falsificar)
+if (ON_CLOUDFLARE) app.use((req, res, next) => {
+  Object.defineProperty(req, 'ip', { value: req.get('cf-connecting-ip') || '0.0.0.0', configurable: true });
+  next();
+});
 // Atrás de proxy (Nginx, Cloudflare, Railway, Render...) defina TRUST_PROXY=1 para pegar o IP real
 const tp = process.env.TRUST_PROXY;
 if (tp) app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp);
@@ -83,6 +89,8 @@ app.use('/api', (req, res, next) => {
     return res.status(415).json({ error: 'Requisição inválida.' });
   next();
 });
+// (na Cloudflare as páginas e arquivos são entregues pelo cloudflare/worker.js, antes de chegar aqui)
+if (!ON_CLOUDFLARE) {
 // ---------- arquivos do site com cache inteligente ----------
 // Cada CSS/JS ganha uma "impressão digital" (?v=...) no HTML. O celular guarda o arquivo por 1 ano e só baixa de novo
 // quando o arquivo muda (a impressão digital muda a cada atualização do site).
@@ -108,6 +116,7 @@ app.use(express.static(PUB, {
     else res.set('Cache-Control', 'no-cache');   // sempre confere se mudou (resposta 304 rápida quando não mudou)
   },
 }));
+}
 
 // usado pela hospedagem para saber se o site está no ar
 app.get('/healthz', (req, res) => { db.prepare('SELECT 1').get(); res.type('text').send('ok'); });
@@ -783,12 +792,17 @@ app.post('/api/admin/backup/run', af.limit('admin_backup_run', 6, 3600_000), asy
 
 // backup: baixa uma cópia completa do banco de dados
 app.get('/api/admin/backup', (req, res) => {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  if (ON_CLOUDFLARE) {   // na Cloudflare não há disco: a cópia sai como arquivo SQL (abre com o restore-backup.js ou o sqlite3)
+    af.logEvent('admin_backup', { req });
+    res.set('Content-Disposition', `attachment; filename="giro-premiado-backup-${stamp}.sql"`);
+    return res.type('application/sql').send(backup.dumpSql());
+  }
   const os = require('os');
   const file = path.join(os.tmpdir(), `giro-backup-${Date.now()}.db`);
   try {
     db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
     af.logEvent('admin_backup', { req });
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     res.download(file, `giro-premiado-backup-${stamp}.db`, () => fs.unlink(file, () => {}));
   } catch (e) {
     console.error(e);
@@ -811,11 +825,15 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Erro inesperado.' });
 });
 
-backup.start();
-const server = app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));
+module.exports = { app };
 
-// desligamento limpo quando a hospedagem reinicia o site (não corrompe o banco)
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
-  server.close(() => { try { db.close(); } catch {} process.exit(0); });
-  setTimeout(() => process.exit(0), 8000).unref();
-});
+// Na Cloudflare quem liga o servidor é o cloudflare/worker.js. Aqui é a versão Node (Railway, Render, VPS, computador).
+if (!ON_CLOUDFLARE) {
+  backup.start();
+  const server = app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));
+  // desligamento limpo quando a hospedagem reinicia o site (não corrompe o banco)
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+    server.close(() => { try { db.close(); } catch {} process.exit(0); });
+    setTimeout(() => process.exit(0), 8000).unref();
+  });
+}

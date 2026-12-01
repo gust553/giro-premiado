@@ -1,11 +1,46 @@
-const { DatabaseSync } = require('node:sqlite');
-const path = require('path');
+// Banco de dados SQLite. Funciona em dois lugares:
+// - Node (Railway, Render, VPS, computador): arquivo em disco com node:sqlite
+// - Cloudflare: SQLite embutido do Durable Object (o cloudflare/worker.js define globalThis.__giroDurable antes de carregar)
+// As duas versões têm a mesma interface: db.prepare(sql).get/all/run(...), db.exec(sql) e tx(fn).
+const ON_CLOUDFLARE = !!globalThis.__giroDurable;
+let db, txImpl;
 
-const fs = require('fs');
-// usa o arquivo antigo (roleta.db) se ele já existir, para não perder dados
-const legacy = path.join(__dirname, 'roleta.db');
-const db = new DatabaseSync(process.env.DB_PATH || (fs.existsSync(legacy) ? legacy : path.join(__dirname, 'giro.db')));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+if (ON_CLOUDFLARE) {
+  // (busca o banco a cada uso: a Cloudflare pode recriar o Durable Object reaproveitando este mesmo código já carregado)
+  const D = () => globalThis.__giroDurable;
+  const sql = { exec: (...a) => D().sql.exec(...a) };
+  // parâmetros: Buffer/Uint8Array vira ArrayBuffer (formato que o Durable Object aceita para BLOB)
+  const conv = args => args.map(v => v instanceof Uint8Array ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : v === undefined ? null : v);
+  const exec1 = (q, args) => sql.exec(q, ...conv(args));
+  db = {
+    prepare(q) {
+      return {
+        get: (...a) => exec1(q, a).toArray()[0],
+        all: (...a) => exec1(q, a).toArray(),
+        run: (...a) => {
+          exec1(q, a);
+          const r = sql.exec('SELECT changes() AS c, last_insert_rowid() AS id').one();
+          return { changes: r.c, lastInsertRowid: r.id };
+        },
+      };
+    },
+    exec(q) { sql.exec(q); },
+  };
+  txImpl = fn => D().storage.transactionSync(fn);   // BEGIN/COMMIT não são permitidos no Durable Object
+} else {
+  const { DatabaseSync } = require('node:sqlite');
+  const path = require('path');
+  const fs = require('fs');
+  // usa o arquivo antigo (roleta.db) se ele já existir, para não perder dados
+  const legacy = path.join(__dirname, 'roleta.db');
+  db = new DatabaseSync(process.env.DB_PATH || (fs.existsSync(legacy) ? legacy : path.join(__dirname, 'giro.db')));
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  txImpl = fn => {
+    db.exec('BEGIN IMMEDIATE');
+    try { const r = fn(); db.exec('COMMIT'); return r; }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
+  };
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -129,7 +164,7 @@ addColumn('spins', 'device', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_spins_code ON spins(code)');
 // Bancos antigos: platform_id era obrigatório (NOT NULL UNIQUE). Recria a tabela com o campo opcional.
 const pidCol = db.prepare('PRAGMA table_info(users)').all().find(c => c.name === 'platform_id');
-if (pidCol && pidCol.notnull) {
+if (pidCol && pidCol.notnull && !ON_CLOUDFLARE) {   // (bancos antigos só existem na versão Node)
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
   const newSql = sql.replace(/platform_id\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i, 'platform_id TEXT').replace(/CREATE TABLE "?users"?/i, 'CREATE TABLE users_new');
   const cols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name).join(', ');
@@ -153,17 +188,7 @@ for (const sql of ['CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(p
   try { db.exec(sql); } catch (e) { console.warn('Aviso: já existem cadastros duplicados, índice não criado:', e.message); }
 }
 
-function tx(fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const r = fn();
-    db.exec('COMMIT');
-    return r;
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
-}
+function tx(fn) { return txImpl(fn); }
 
 function getSetting(key, def = null) {
   const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
@@ -173,4 +198,4 @@ function setSetting(key, value) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 }
 
-module.exports = { db, tx, getSetting, setSetting };
+module.exports = { db, tx, getSetting, setSetting, ON_CLOUDFLARE };
