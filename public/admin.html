@@ -58,6 +58,7 @@
     <button data-tab="shop">Loja de coins <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
+    <button data-tab="ads">Anúncios</button>
     <button data-tab="redeem">Resgate do prêmio</button>
     <button data-tab="signup">Configurações</button>
     <button data-tab="aff">Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>
@@ -220,6 +221,58 @@
     </div>
   </section>
 
+  <!-- Anúncios -->
+  <section data-panel="ads" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between">
+        <div><h3 style="margin:0">Anúncios (popup)</h3>
+          <p class="hint" style="margin:4px 0 0">Aparecem para o jogador ao entrar no site, ao recarregar a página e logo depois do login. Se houver mais de um ativo, eles aparecem em sequência.</p></div>
+        <button class="btn primary" id="annNew">+ Novo anúncio</button>
+      </div>
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>Anúncio</th><th>Situação</th><th>Quem vê</th><th>Quando</th><th>Ordem</th><th></th></tr></thead>
+        <tbody id="annList"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card hidden" id="annEditor">
+      <div class="ann-editor-grid">
+        <div>
+          <h3 style="margin-top:0" id="annEditorTitle">Novo anúncio</h3>
+          <div class="grid-form">
+            <div><label>Nome (só você vê)</label><input id="aName" maxlength="80" placeholder="Ex.: Promoção de fim de semana"></div>
+            <div><label>Quem vê</label><select id="aAudience"><option value="logged">Jogadores logados</option><option value="all">Todos (inclusive na tela de entrada)</option></select></div>
+            <div><label>Quando aparece</label><select id="aFrequency"><option value="always">Todo login e toda recarga da página</option><option value="once">Só uma vez por jogador</option></select></div>
+          </div>
+          <label class="check"><input type="checkbox" id="aActive"> <b>Ativo</b> (aparecendo para os jogadores)</label>
+          <label class="check"><input type="checkbox" id="aAutoplay"> Tocar o primeiro áudio/vídeo automaticamente</label>
+          <p class="hint" style="margin:4px 0 0">Os navegadores só deixam tocar som sozinho depois que o jogador toca na tela. Após o login funciona; numa recarga, o player fica em destaque para o jogador tocar.</p>
+
+          <h4 style="margin:20px 0 0">Conteúdo</h4>
+          <div id="blkList"></div>
+          <div class="add-blocks">
+            <button class="btn sm" data-add="title">+ Título</button>
+            <button class="btn sm" data-add="text">+ Texto</button>
+            <button class="btn sm" data-add="image">+ Imagem</button>
+            <button class="btn sm" data-add="audio">+ Áudio</button>
+            <button class="btn sm" data-add="video">+ Vídeo</button>
+            <button class="btn sm" data-add="button">+ Botão</button>
+            <button class="btn sm" data-add="divider">+ Divisória</button>
+          </div>
+          <div class="row" style="margin-top:20px">
+            <button class="btn primary" id="annSave">Salvar anúncio</button>
+            <button class="btn ghost" id="annCancel">Cancelar</button>
+            <span id="annMsg" class="msg"></span>
+          </div>
+        </div>
+        <div class="ann-preview-wrap">
+          <div class="hint" style="margin-bottom:8px">Prévia (como o jogador vê)</div>
+          <div class="ann-preview"><div class="ann-body" id="annPreview"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Cadastro -->
   <section data-panel="signup" class="card hidden" style="max-width:640px">
     <h3 style="margin-top:0">Cadastro</h3>
@@ -300,6 +353,7 @@
   </section>
 </main>
 
+<script src="/announce.js"></script>
 <script src="/admin.js"></script>
 </body>
 </html>

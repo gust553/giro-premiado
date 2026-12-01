@@ -63,6 +63,7 @@ function bindForm(form, url) {
       if (form.ts) form.ts.value = '';
       if (form.id === 'registerForm') { store.del('ref'); refMemory = null; }
       await load();
+      showAnnouncements();
     } catch (err) { $('#authMsg').textContent = err.message; }
     btn.disabled = false;
   };
@@ -498,6 +499,50 @@ $('#doneSpin').onclick = async () => { clearInterval(pollTimer); $('#shopModal')
 $('#balanceBtn').onclick = () => shopOn ? openShop() : toast('A compra de coins ainda não está disponível.', 'info');
 $('#buyBtn2').onclick = openShop;
 
+// ---------- anúncios (popup do admin) ----------
+// Aparecem ao abrir/recarregar a página e logo depois do login.
+let annQueue = [], annIndex = 0;
+async function showAnnouncements() {
+  let list;
+  try { list = await api('/api/announcements'); } catch { return; }
+  // "uma vez por jogador": lembra neste navegador qual versão já foi vista
+  annQueue = list.filter(a => a.frequency !== 'once' || !store.get(`ann_${a.id}_v${a.version}`));
+  annIndex = 0;
+  if (annQueue.length) paintAnnouncement();
+}
+function paintAnnouncement() {
+  const a = annQueue[annIndex], body = $('#annBody');
+  stopAnnouncementMedia(body);
+  renderAnnouncement(body, a.blocks, { onAction: annAction });
+  if (a.frequency === 'once') store.set(`ann_${a.id}_v${a.version}`, '1');
+  const many = annQueue.length > 1;
+  $('#annFoot').classList.toggle('hidden', !many);
+  $('#annCount').textContent = many ? `${annIndex + 1} de ${annQueue.length}` : '';
+  $('#annNext').textContent = annIndex < annQueue.length - 1 ? 'Próximo' : 'Fechar';
+  $('#annModal').classList.remove('hidden');
+  body.parentElement.scrollTop = 0;
+  if (a.autoplay) {
+    const m = body.querySelector('audio, video');
+    // o navegador pode bloquear som automático antes de qualquer toque; aí o jogador toca no play
+    if (m) m.play().catch(() => m.classList.add('ann-needs-tap'));
+  }
+}
+function annNext() {
+  if (annIndex < annQueue.length - 1) { annIndex++; paintAnnouncement(); }
+  else closeAnnouncements();
+}
+function closeAnnouncements() { stopAnnouncementMedia($('#annBody')); $('#annModal').classList.add('hidden'); }
+function annAction(action) {
+  if (action === 'close') return annNext();
+  if (action === 'shop') {
+    closeAnnouncements();
+    if (!me) return toast('Entre na sua conta para comprar coins.', 'info');
+    return shopOn ? openShop() : toast('A compra de coins ainda não está disponível.', 'info');
+  }
+}
+$('#annNext').onclick = annNext;
+$('#annClose').onclick = closeAnnouncements;
+
 // mostra o campo "ID da plataforma" só quando ativado no admin
 async function loadConfig() {
   try {
@@ -510,5 +555,5 @@ async function loadConfig() {
 }
 
 loadConfig();
-load().then(captureRef);
+load().then(captureRef).then(showAnnouncements);
 loadWinners();

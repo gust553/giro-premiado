@@ -76,6 +76,17 @@ Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do 
 
 **Segurança da loja:** a chave do Mercado Pago fica só no servidor; todo aviso de pagamento tem a assinatura conferida e o pagamento é sempre **reconsultado na API** (valor, código do pedido e situação) antes de liberar coins; cada pedido só libera coins uma vez; no máximo 3 pedidos em aberto por conta. Opcionalmente, compras geram comissão no modo % dos afiliados.
 
+## Anúncios (popup)
+
+No admin, aba **Anúncios**, crie popups que aparecem ao entrar no site, a cada recarga da página e logo depois do login.
+
+- Monte o anúncio com blocos: **título** (tamanhos e dourado), **texto**, **imagem** (com link opcional), **áudio**, **vídeo**, **botão** (abre um link, abre a loja de coins ou fecha o anúncio) e **divisória**. Reordene com ↑ ↓; a prévia ao lado mostra exatamente como o jogador vê.
+- **Quem vê:** só jogadores logados ou todos (inclusive na tela de entrada).
+- **Quando:** todo login/recarga ou só uma vez por jogador (editar o anúncio faz ele aparecer de novo).
+- Vários anúncios ativos aparecem em sequência ("1 de 3 · Próximo"), na ordem da lista.
+- Arquivos: imagens até 4 MB (JPG, PNG, GIF, WEBP), áudios até 10 MB (MP3, M4A, OGG, WAV), vídeos até 25 MB (MP4, WEBM). Ficam guardados no banco e entram no backup. O tipo real do arquivo é conferido; SVG e outros formatos são recusados.
+- Som automático: os navegadores só tocam som sozinho depois de um toque do jogador. Depois do login funciona; numa recarga, o player fica destacado para o jogador tocar.
+
 ## Afiliados (convites)
 
 Cada jogador tem um link de convite (`/?ref=CODIGO`) com botão de copiar e de enviar pelo WhatsApp. Na aba **🤝 Afiliados** do admin você escolhe um modo:

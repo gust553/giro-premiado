@@ -270,6 +270,18 @@
   </div>
 </div>
 
+<!-- Anúncio (popup configurado no admin) -->
+<div id="annModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Anúncio">
+  <div class="sheet ann-sheet">
+    <button class="sheet-close" id="annClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
+    <div class="ann-body" id="annBody"></div>
+    <div class="ann-foot" id="annFoot">
+      <span class="muted small" id="annCount"></span>
+      <button class="btn primary" id="annNext">Próximo</button>
+    </div>
+  </div>
+</div>
+
 <!-- Resultado do giro -->
 <div id="resultModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Resultado">
   <div class="result-card" id="resultCard">
@@ -289,6 +301,7 @@
 </div>
 
 <script src="/wheel.js"></script>
+<script src="/announce.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

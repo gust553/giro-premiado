@@ -62,7 +62,7 @@ $('#logoutAllBtn').onclick = async () => {
 document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
-  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop })[b.dataset.tab]();
+  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements })[b.dataset.tab]();
 });
 
 async function loadStats() {
@@ -566,6 +566,152 @@ $('#ordersBody').onclick = async e => {
 };
 
 $('#shopBannerBtn').onclick = () => document.querySelector('[data-tab=shop]').click();
+
+// ---------- anúncios (popup) ----------
+const escA = v => esc(v).replace(/"/g, '&quot;'); // seguro dentro de atributos
+const BLOCK_NAMES = { title: 'Título', text: 'Texto', image: 'Imagem', audio: 'Áudio', video: 'Vídeo', button: 'Botão', divider: 'Divisória' };
+const NEW_BLOCK = {
+  title: () => ({ type: 'title', text: '', size: 'lg', align: 'center', gold: false }),
+  text: () => ({ type: 'text', text: '', align: 'center' }),
+  image: () => ({ type: 'image', media: '', link: '', caption: '' }),
+  audio: () => ({ type: 'audio', media: '', loop: false, caption: '' }),
+  video: () => ({ type: 'video', media: '', loop: false, caption: '' }),
+  button: () => ({ type: 'button', label: '', action: 'url', url: '', style: 'gold' }),
+  divider: () => ({ type: 'divider' }),
+};
+let annItems = [], annEdit = null;
+
+async function loadAnnouncements() {
+  annItems = await api('/api/admin/announcements');
+  $('#annList').innerHTML = annItems.map((a, i) => `<tr data-id="${a.id}">
+      <td><span class="ann-list-name">${esc(a.name)}</span><br><small class="hint">${a.blocks.length} bloco(s) · editado ${fmtDate(a.updated_at)}</small></td>
+      <td><button class="btn sm ${a.active ? 'primary' : 'ghost'}" data-ann="toggle">${a.active ? 'Ativo' : 'Desligado'}</button></td>
+      <td>${a.audience === 'all' ? 'Todos' : 'Logados'}</td>
+      <td>${a.frequency === 'once' ? 'Uma vez' : 'Todo login/recarga'}</td>
+      <td><div class="row"><button class="btn sm" data-ann="up" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-ann="down" ${i < annItems.length - 1 ? '' : 'disabled'}>↓</button></div></td>
+      <td><div class="row"><button class="btn sm" data-ann="edit">Editar</button><button class="btn sm danger" data-ann="del">Excluir</button></div></td>
+    </tr>`).join('') || '<tr><td colspan="6" class="hint">Nenhum anúncio ainda. Clique em "Novo anúncio".</td></tr>';
+}
+
+$('#annList').onclick = async e => {
+  const b = e.target.closest('[data-ann]'); if (!b) return;
+  const id = Number(b.closest('tr').dataset.id), a = annItems.find(x => x.id === id), act = b.dataset.ann;
+  try {
+    if (act === 'edit') return openAnnEditor(a);
+    if (act === 'del') { if (!confirm(`Excluir o anúncio "${a.name}"?`)) return; await api(`/api/admin/announcements/${id}`, { method: 'DELETE' }); if (annEdit?.id === id) closeAnnEditor(); }
+    if (act === 'toggle') await api(`/api/admin/announcements/${id}`, { method: 'PATCH', body: { active: !a.active } });
+    if (act === 'up' || act === 'down') await api(`/api/admin/announcements/${id}`, { method: 'PATCH', body: { move: act === 'up' ? -1 : 1 } });
+    loadAnnouncements();
+  } catch (err) { alert(err.message); }
+};
+
+function openAnnEditor(a) {
+  annEdit = a ? JSON.parse(JSON.stringify(a))
+    : { id: null, name: '', active: true, audience: 'logged', frequency: 'always', autoplay: false,
+        blocks: [NEW_BLOCK.title(), NEW_BLOCK.text()] };
+  $('#annEditorTitle').textContent = a ? `Editar: ${a.name}` : 'Novo anúncio';
+  $('#aName').value = annEdit.name; $('#aAudience').value = annEdit.audience; $('#aFrequency').value = annEdit.frequency;
+  $('#aActive').checked = annEdit.active; $('#aAutoplay').checked = annEdit.autoplay;
+  $('#annMsg').textContent = '';
+  $('#annEditor').classList.remove('hidden');
+  paintBlocks();
+  $('#annEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function closeAnnEditor() { annEdit = null; $('#annEditor').classList.add('hidden'); }
+$('#annNew').onclick = () => openAnnEditor(null);
+$('#annCancel').onclick = closeAnnEditor;
+
+const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
+function blockFields(b) {
+  const alignSel = `<div><label>Alinhamento</label><select data-f="align">${opt('center', b.align, 'Centralizado')}${opt('left', b.align, 'À esquerda')}</select></div>`;
+  switch (b.type) {
+    case 'title': return `<label>Texto do título</label><input data-f="text" maxlength="140" value="${escA(b.text)}">
+      <div class="grid-form"><div><label>Tamanho</label><select data-f="size">${opt('md', b.size, 'Médio')}${opt('lg', b.size, 'Grande')}${opt('xl', b.size, 'Enorme')}</select></div>${alignSel}
+      <div><label class="check" style="margin-top:28px"><input type="checkbox" data-f="gold" ${b.gold ? 'checked' : ''}> Dourado</label></div></div>`;
+    case 'text': return `<label>Texto (pule uma linha para criar parágrafos)</label><textarea data-f="text" maxlength="4000">${esc(b.text)}</textarea>
+      <div class="grid-form">${alignSel}</div>`;
+    case 'image': case 'audio': case 'video': {
+      const accept = b.type === 'image' ? 'image/jpeg,image/png,image/gif,image/webp' : b.type === 'audio' ? 'audio/*' : 'video/mp4,video/webm';
+      const src = b.media ? `/media/${b.media}` : '';
+      const prev = !src ? '<span class="hint">Nenhum arquivo enviado</span>'
+        : b.type === 'image' ? `<img src="${src}" alt="">` : b.type === 'audio' ? `<audio controls src="${src}"></audio>` : `<video src="${src}" muted></video>`;
+      const lim = b.type === 'image' ? 'até 4 MB · JPG, PNG, GIF ou WEBP' : b.type === 'audio' ? 'até 10 MB · MP3, M4A, OGG ou WAV' : 'até 25 MB · MP4 ou WEBM';
+      return `<label>Arquivo (${lim})</label><input type="file" data-upload accept="${accept}">
+        <div class="blk-media">${prev}<span class="hint" data-status></span></div>
+        <div class="grid-form">
+          ${b.type === 'image' ? `<div><label>Link ao tocar na imagem (opcional)</label><input data-f="link" placeholder="https://" value="${escA(b.link || '')}"></div>`
+            : `<div><label class="check" style="margin-top:28px"><input type="checkbox" data-f="loop" ${b.loop ? 'checked' : ''}> Repetir sem parar</label></div>`}
+          <div><label>Legenda (opcional)</label><input data-f="caption" maxlength="200" value="${escA(b.caption || '')}"></div>
+        </div>`;
+    }
+    case 'button': return `<div class="grid-form">
+        <div><label>Texto do botão</label><input data-f="label" maxlength="50" value="${escA(b.label)}" placeholder="Ex.: Quero aproveitar"></div>
+        <div><label>Ao tocar</label><select data-f="action">${opt('url', b.action, 'Abrir um link')}${opt('shop', b.action, 'Abrir a loja de coins')}${opt('close', b.action, 'Fechar o anúncio')}</select></div>
+        <div><label>Cor</label><select data-f="style">${opt('gold', b.style, 'Dourado')}${opt('whatsapp', b.style, 'Verde (WhatsApp)')}${opt('telegram', b.style, 'Azul (Telegram)')}${opt('ghost', b.style, 'Discreto')}</select></div>
+      </div>${b.action === 'url' ? `<label>Link</label><input data-f="url" placeholder="https://wa.me/55... ou https://..." value="${escA(b.url || '')}">` : ''}`;
+    case 'divider': return '<p class="hint" style="margin:6px 0 0">Uma linha para separar partes do anúncio.</p>';
+  }
+}
+
+function paintBlocks() {
+  const n = annEdit.blocks.length;
+  $('#blkList').innerHTML = annEdit.blocks.map((b, i) => `<div class="blk" data-i="${i}">
+      <div class="blk-head"><b>${BLOCK_NAMES[b.type]}</b>
+        <div class="blk-tools"><button data-mv="-1" ${i ? '' : 'disabled'} title="Subir">↑</button><button data-mv="1" ${i < n - 1 ? '' : 'disabled'} title="Descer">↓</button><button data-rm title="Remover">✕</button></div></div>
+      ${blockFields(b)}
+    </div>`).join('') || '<p class="hint">Adicione blocos com os botões abaixo.</p>';
+  paintAnnPreview();
+}
+function paintAnnPreview() {
+  renderAnnouncement($('#annPreview'), annEdit.blocks.filter(b => !['image', 'audio', 'video'].includes(b.type) || b.media), { onAction: () => {} });
+  if (!annEdit.blocks.length) $('#annPreview').innerHTML = '<p class="hint" style="text-align:center">O anúncio aparece aqui.</p>';
+}
+
+// edição dos campos: atualiza o estado e a prévia (sem redesenhar o formulário, para não perder o foco)
+$('#blkList').addEventListener('input', e => {
+  const f = e.target.dataset.f; if (!f) return;
+  const b = annEdit.blocks[Number(e.target.closest('.blk').dataset.i)];
+  b[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  if (f === 'action') return paintBlocks(); // mostra/esconde o campo de link
+  paintAnnPreview();
+});
+$('#blkList').addEventListener('change', async e => {
+  if (!e.target.matches('[data-upload]')) return;
+  const file = e.target.files[0]; if (!file) return;
+  const box = e.target.closest('.blk'), b = annEdit.blocks[Number(box.dataset.i)], st = box.querySelector('[data-status]');
+  st.textContent = 'Enviando...';
+  try {
+    const res = await fetch('/api/admin/media', { method: 'POST', headers: { 'X-Upload': '1', 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Falha no envio.');
+    if (data.kind !== b.type) throw new Error(`Esse arquivo é ${data.kind === 'image' ? 'uma imagem' : data.kind === 'audio' ? 'um áudio' : 'um vídeo'}. Use o bloco certo.`);
+    b.media = data.id;
+    paintBlocks();
+  } catch (err) { st.textContent = err.message; st.style.color = 'var(--bad)'; e.target.value = ''; }
+});
+$('#blkList').addEventListener('click', e => {
+  const box = e.target.closest('.blk'); if (!box) return;
+  const i = Number(box.dataset.i), list = annEdit.blocks;
+  if (e.target.closest('[data-rm]')) { list.splice(i, 1); paintBlocks(); }
+  const mv = e.target.closest('[data-mv]');
+  if (mv) { const j = i + Number(mv.dataset.mv); [list[i], list[j]] = [list[j], list[i]]; paintBlocks(); }
+});
+document.querySelectorAll('[data-add]').forEach(btn => btn.onclick = () => {
+  annEdit.blocks.push(NEW_BLOCK[btn.dataset.add]()); paintBlocks();
+  $('#blkList').lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+$('#annSave').onclick = async () => {
+  const body = { name: $('#aName').value, audience: $('#aAudience').value, frequency: $('#aFrequency').value,
+    active: $('#aActive').checked, autoplay: $('#aAutoplay').checked, blocks: annEdit.blocks };
+  try {
+    const saved = await api(annEdit.id ? `/api/admin/announcements/${annEdit.id}` : '/api/admin/announcements', { method: annEdit.id ? 'PUT' : 'POST', body });
+    annEdit.id = saved.id;
+    $('#annEditorTitle').textContent = `Editar: ${saved.name}`;
+    $('#annMsg').className = 'msg ok'; $('#annMsg').textContent = saved.active ? 'Salvo! O anúncio já está aparecendo.' : 'Salvo (desligado).';
+    loadAnnouncements();
+  } catch (err) { $('#annMsg').className = 'msg err'; $('#annMsg').textContent = err.message; }
+};
 
 async function init() {
   try { await loadUsers(); showPanel(); } catch { showLogin(); }

@@ -11,6 +11,7 @@ const totp = require('./totp');
 const af = require('./antifraud');
 const aff = require('./affiliates');
 const shop = require('./shop');
+const ann = require('./announcements');
 const mp = require('./mercadopago');
 
 const PORT = process.env.PORT || 3000;
@@ -50,12 +51,16 @@ app.use((req, res, next) => {
   if (IS_PROD) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
-app.use(express.json({ limit: '20kb' }));
+// anúncios podem ter textos maiores; o resto da API aceita só pedidos pequenos
+const jsonSmall = express.json({ limit: '20kb' }), jsonBig = express.json({ limit: '300kb' });
+app.use((req, res, next) => (req.path.startsWith('/api/admin/announcements') ? jsonBig : jsonSmall)(req, res, next));
 app.use(cookieParser());
 app.use(af.deviceMiddleware(JWT_SECRET));
 
 // Proteção CSRF: toda escrita na API precisa ser JSON (um site de terceiros não consegue enviar isso sem permissão)
 app.use('/api', (req, res, next) => {
+  // envio de arquivo do admin: só com o cabeçalho próprio (outro site não consegue enviar esse cabeçalho)
+  if (req.method === 'POST' && req.path === '/admin/media' && req.get('X-Upload') === '1') return next();
   if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'Requisição inválida.' });
   next();
 });
@@ -229,6 +234,16 @@ app.get('/api/winners', (req, res) => {
 });
 
 // configuração pública usada pela página
+// mídia dos anúncios (imagens, áudios, vídeos)
+app.get('/media/:id', ann.serveMedia);
+
+// anúncios que este visitante deve ver
+app.get('/api/announcements', (req, res) => {
+  const p = readToken(req, 'session');
+  const u = p?.role === 'user' && db.prepare('SELECT blocked FROM users WHERE id = ?').get(p.id);
+  res.json(ann.forViewer(!!u && !u.blocked));
+});
+
 app.get('/api/config', (req, res) => res.json({ siteName: SITE_NAME, platformId: pidRequired(), shop: shop.getConfig().enabled }));
 
 // ---------- loja de tokens ----------
@@ -474,6 +489,22 @@ app.post('/api/admin/shop/orders/:id/sync', async (req, res) => {
   catch (e) { res.status(502).json({ error: e.message }); }
 });
 
+// anúncios (popup)
+const annRoute = fn => (req, res) => {
+  try { res.json(fn(req)); }
+  catch (e) { if (!e.status) console.error(e); res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao salvar o anúncio.' }); }
+};
+app.post('/api/admin/media', express.raw({ type: () => true, limit: `${ann.LIMITS.video + 1}mb` }), annRoute(req => ann.saveMedia(req.body)));
+app.get('/api/admin/announcements', annRoute(() => ann.list()));
+app.post('/api/admin/announcements', annRoute(req => ann.save(null, req.body || {})));
+app.put('/api/admin/announcements/:id', annRoute(req => ann.save(Number(req.params.id), req.body || {})));
+app.patch('/api/admin/announcements/:id', annRoute(req => {
+  if (req.body?.active !== undefined) ann.setActive(Number(req.params.id), !!req.body.active);
+  if (req.body?.move) ann.move(Number(req.params.id), Number(req.body.move));
+  return { ok: true };
+}));
+app.delete('/api/admin/announcements/:id', annRoute(req => { ann.remove(Number(req.params.id)); return { ok: true }; }));
+
 // afiliados
 app.get('/api/admin/affiliates', (req, res) => res.json(aff.adminOverview()));
 app.put('/api/admin/affiliates/config', (req, res) => {
@@ -598,6 +629,14 @@ app.get('/api/admin/backup', (req, res) => {
 });
 
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+
+// erros de leitura do pedido (arquivo grande demais, JSON quebrado) viram mensagens claras
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo ou conteúdo grande demais.' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Requisição inválida.' });
+  console.error(err);
+  res.status(500).json({ error: 'Erro inesperado.' });
+});
 
 const server = app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));
 
