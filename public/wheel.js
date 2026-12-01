@@ -323,8 +323,25 @@ const Sfx = {
   },
   // Celulares só liberam o som quando o dedo SOLTA a tela (touchend/click), não ao encostar.
   // Fica escutando sempre: o iPhone também suspende o áudio depois de ligações ou de trocar de app.
+  // iPhone no modo silencioso (chave lateral): o Safari cala o som dos sites. Com a música ligada, o site toca
+  // "como um vídeo" (igual ao YouTube); com a música desligada, volta a respeitar o modo silencioso.
+  // iOS 17+: sessão de áudio oficial do Safari. iOS mais antigo: um áudio silencioso nativo destrava o som.
+  setPlayback(on) {
+    try {
+      if (navigator.audioSession) { navigator.audioSession.type = on ? 'playback' : 'auto'; return; }
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!ios) return;
+      if (on) {
+        if (!this.keepAlive) { const a = document.createElement('audio'); a.src = '/silence.wav'; a.loop = true; a.setAttribute('playsinline', ''); this.keepAlive = a; }
+        this.keepAlive.play().catch(() => {});
+      } else if (this.keepAlive) this.keepAlive.pause();
+    } catch {}
+  },
   unlockOnGesture() {
-    const go = () => { if (!this.ctx || this.ctx.state !== 'running') { this.init(); if (typeof Music !== 'undefined') Music.refresh(); } };
+    const go = () => {
+      if (typeof Music !== 'undefined') this.setPlayback(Music.on && !this.muted && document.visibilityState === 'visible');
+      if (!this.ctx || this.ctx.state !== 'running') { this.init(); if (typeof Music !== 'undefined') Music.refresh(); }
+    };
     ['touchend', 'click', 'keydown', 'pointerup'].forEach(e => addEventListener(e, go, { capture: true, passive: true }));
   },
   tone(freq, dur, type = 'sine', vol = 0.15, when = 0, glideTo = 0) {

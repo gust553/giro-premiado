@@ -124,7 +124,7 @@ const Music = (() => {
     tick(); st.timer = setInterval(tick, 50); apply(1.2);
   }
   function stop() { st.playing = false; clearInterval(st.timer); apply(.3); }
-  function refresh() { if (audible()) { if (!st.playing) start(); else apply(); } else stop(); }
+  function refresh() { Sfx.setPlayback(audible()); if (audible()) { if (!st.playing) start(); else apply(); } else stop(); }
 
   // começa no primeiro toque/tecla (regra dos navegadores)
   // (no celular o som só é liberado quando o dedo solta a tela: Sfx.unlockOnGesture cuida disso e chama refresh)

@@ -507,9 +507,18 @@ label.check { display: flex; gap: 10px; align-items: center; color: var(--text);
   .foot { justify-content: center; text-align: center; }
   .wrap { padding: 16px; }
 }
+/* celular: o nome do site fica sempre visível; som e sair ficam dentro do menu ☰ (para caber tudo no topo) */
 @media (max-width: 480px) {
-  body.logged .brand-name { display: none; }
+  #muteBtn, #logoutBtn { display: none; }
+  .top-inner { gap: 8px; }
+  .brand { gap: 8px; }
 }
+@media (max-width: 360px) {
+  .brand-name { font-size: 14px; }
+  .brand-mark { width: 24px; height: 24px; }
+  .top-inner { padding: 10px 12px; }
+}
+@media (min-width: 481px) { #mLogout { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

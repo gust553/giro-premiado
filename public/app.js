@@ -80,6 +80,7 @@ const stampForm = () => { if (!$('#registerForm').ts.value) $('#registerForm').t
 $('#registerForm').addEventListener('focusin', stampForm);
 document.querySelector('[data-tab=register]').addEventListener('click', stampForm);
 
+$('#mLogout').onclick = () => { toggleMenu(false); $('#logoutBtn').click(); };   // no celular o "Sair" fica no menu
 $('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; giftNow = null; paintGift(); show(); paintMenu(); };
 
 // ---------- convite (afiliados) ----------
@@ -196,6 +197,7 @@ function show() {
   $('#gameView').classList.toggle('hidden', !me);
   $('#userBar').classList.toggle('hidden', !me);
   $('#logoutBtn').classList.toggle('hidden', !me);
+  $('#mLogout').classList.toggle('hidden', !me);
   $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
   document.body.classList.toggle('logged', !!me);
   if (!me) return;
