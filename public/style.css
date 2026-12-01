@@ -524,3 +524,44 @@ button.balance.shop-on:hover .balance-plus { transform: scale(1.07); }
   border-radius: 16px; border: 1px solid rgba(242,196,109,.35); background: linear-gradient(90deg, rgba(242,196,109,.12), rgba(139,108,255,.08)); }
 .setup-banner b { display: block; font-family: var(--display); font-size: 15px; }
 .setup-banner span { color: var(--muted); font-size: 14px; }
+
+/* ================= ancoragem de preço ================= */
+.anchor-ref { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 7px 14px; border-radius: 999px; font-size: 13px; color: var(--muted);
+  background: var(--bg-2); border: 1px solid var(--line-2); }
+.anchor-ref:empty { display: none; }
+.anchor-ref b { color: var(--text); }
+.anchor-ref .coin { width: 18px; height: 18px; }
+.pkg { padding-top: 26px; }
+.pkg-off { position: absolute; top: 10px; right: 10px; padding: 3px 7px; border-radius: 8px; font: 800 12px/1 var(--display); color: #062b1c; background: var(--ok); }
+.pkg-badge.best { background: linear-gradient(135deg, #7df2c4, var(--ok)); color: #062b1c; }
+.pkg.best:not(.hot) { border-color: rgba(52,211,154,.55); box-shadow: 0 0 0 1px rgba(52,211,154,.3), 0 18px 40px -18px rgba(52,211,154,.45); }
+.pkg-prices { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 10px; }
+.pkg-prices .pkg-old { font-size: 13px; color: var(--faint); text-decoration: line-through; text-decoration-color: rgba(255,93,108,.8); text-decoration-thickness: 1.5px; }
+.pkg-prices .pkg-old.none { text-decoration: none; font-size: 12px; }
+.pkg-prices .pkg-price { margin-top: 0; font-size: 22px; }
+.pkg-price small { font: 600 12px var(--font); color: var(--muted); }
+.pkg-save { margin-top: 8px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(52,211,154,.14); color: var(--ok); }
+.pkg-free { margin-top: 5px; font: 700 11px var(--display); color: var(--gold); letter-spacing: .02em; }
+.pkg-each { margin-top: 4px; color: var(--faint); font-size: 11px; }
+.pkg-each s { opacity: .8; }
+.upsell { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 11px 14px; border-radius: 12px; cursor: pointer; text-align: left;
+  font: 500 13px/1.4 var(--font); color: var(--text); background: rgba(52,211,154,.08); border: 1px solid rgba(52,211,154,.35); }
+.upsell:hover { background: rgba(52,211,154,.14); }
+.upsell .i { color: var(--ok); }
+.upsell b { color: var(--ok); }
+.pkg-left, .pkg-right, .pkg-qty { display: flex; flex-direction: column; align-items: center; }
+.pkg-right { gap: 0; }
+@media (max-width: 560px) {
+  .pkg-grid { grid-template-columns: 1fr; gap: 14px; }
+  .pkg { flex-direction: row; justify-content: space-between; align-items: center; padding: 20px 14px 14px; text-align: left; }
+  .pkg-left { flex-direction: row; gap: 10px; }
+  .pkg-left .coin-lg { width: 30px; height: 30px; margin: 0; }
+  .pkg-qty { align-items: flex-start; }
+  .pkg-tokens { font-size: 28px; }
+  .pkg-right { align-items: flex-end; text-align: right; }
+  .pkg-prices { align-items: flex-end; margin-top: 0; }
+  .pkg-prices .pkg-price { font-size: 20px; }
+  .pkg-save { margin-top: 6px; }
+  .pkg-badge { left: 14px; }
+  .pkg-off { top: -10px; right: 14px; }
+}

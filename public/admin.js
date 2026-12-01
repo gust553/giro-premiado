@@ -411,16 +411,18 @@ async function loadShop() {
     ['Pedidos pagos', st.paidCount], ['Coins vendidos', st.tokensSold]].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
   packages = d.packages;
   $('#pkgBody').innerHTML = packages.map(p => `<tr data-id="${p.id}">
-      <td><b>${p.tokens}</b> coins ${p.highlight ? '<span class="badge wait">mais vendido</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
-      <td><b>${brl(p.price_cents)}</b>${p.auto_price ? ' <span class="badge wait">automático</span>' : ''}</td><td>${brl(p.price_cents / p.tokens)}</td>
-      <td>${p.full_cents > p.price_cents ? `<span class="badge ok">${Math.round((1 - p.price_cents / p.full_cents) * 100)}% off</span>` : p.full_cents && p.full_cents < p.price_cents ? '<span class="badge bad">acima do valor</span>' : '—'}</td>
+      <td><b>${p.tokens}</b> coins ${p.highlight ? '<span class="badge wait">mais vendido</span>' : ''} ${p.best ? '<span class="badge ok">melhor valor</span>' : ''} ${p.label ? `<span class="badge ok">${esc(p.label)}</span>` : ''}</td>
+      <td class="hint">${p.full_cents ? `<s>${brl(p.full_cents)}</s>` : '—'}</td>
+      <td><b>${brl(p.price_cents)}</b>${p.auto_price ? '' : ' <span class="badge wait">fixo</span>'}</td><td>${brl(p.price_cents / p.tokens)}</td>
+      <td>${p.off_pct ? `<span class="badge ok">-${p.off_pct}% · economiza ${brl(p.save_cents)}</span>` : p.full_cents && p.full_cents < p.price_cents ? '<span class="badge bad">acima do preço normal</span>' : '<span class="hint">sem desconto</span>'}</td>
       <td>${p.active ? '<span class="badge ok">Na loja</span>' : '<span class="badge bad">Inativo</span>'}</td>
       <td><div class="row"><button class="btn sm" data-pkg="edit">Editar</button><button class="btn sm danger" data-pkg="del">Excluir</button></div></td>
-    </tr>`).join('') || '<tr><td colspan="6" class="hint">Nenhum pacote. Crie o primeiro acima (ex.: 10 coins por R$ 5,00).</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum pacote. Sugestão: 10 coins (sem desconto), 50 coins (20%) e 120 coins (35%).</td></tr>';
 
   const c = d.config, f = $('#shopForm');
   const t = $('#tokenForm');
   t.tokenPrice.value = c.tokenPriceCents ? (c.tokenPriceCents / 100).toFixed(2).replace('.', ',') : '';
+  currentUnit = c.tokenPriceCents;
   t.customEnabled.checked = c.customEnabled; t.customMin.value = c.customMin; t.customMax.value = c.customMax;
   paintTokenExample();
   f.enabled.checked = c.enabled;
@@ -467,7 +469,7 @@ $('#pkgCancel').onclick = resetPkgForm;
 $('#pkgForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
-  const body = { tokens: f.tokens.value, price: f.price.value, label: f.label.value, highlight: f.highlight.checked, active: f.active.checked };
+  const body = { tokens: f.tokens.value, discount: f.discount.value, price: f.price.value, label: f.label.value, highlight: f.highlight.checked, active: f.active.checked };
   try {
     await api(f.id.value ? `/api/admin/shop/packages/${f.id.value}` : '/api/admin/shop/packages', { method: f.id.value ? 'PUT' : 'POST', body });
     $('#pkgMsg').className = 'msg ok'; $('#pkgMsg').textContent = 'Pacote salvo!';
@@ -481,12 +483,27 @@ $('#pkgBody').onclick = async e => {
     const f = $('#pkgForm');
     f.id.value = p.id; f.tokens.value = p.tokens; f.price.value = (p.price_cents / 100).toFixed(2).replace('.', ',');
     f.price.value = p.auto_price ? '' : f.price.value;
+    f.discount.value = p.auto_price && p.discount_pct ? String(p.discount_pct).replace('.', ',') : '';
+    paintPkgPreview();
     f.label.value = p.label || ''; f.highlight.checked = !!p.highlight; f.active.checked = !!p.active;
     f.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } else if (confirm(`Excluir o pacote de ${p.tokens} tokens?`)) {
     await api(`/api/admin/shop/packages/${p.id}`, { method: 'DELETE' }); loadShop();
   }
 };
+
+// prévia do pacote enquanto digita (mesma regra do servidor: desconto e final ,90)
+let currentUnit = 0;
+function paintPkgPreview() {
+  const f = $('#pkgForm'), n = parseInt(f.tokens.value, 10), d = Number(String(f.discount.value).replace(',', '.')) || 0;
+  if (!currentUnit || !(n > 0) || f.price.value.trim()) return;
+  const full = n * currentUnit; let price = Math.round(full * (1 - d / 100));
+  if (d > 0 && price >= 500 && price % 100 === 0) price -= 10;
+  $('#pkgPreview').innerHTML = d > 0
+    ? `Na loja: <b>${n} coins</b> · de <s>${brl(full)}</s> por <b>${brl(price)}</b> · economiza ${brl(full - price)} (≈ +${Math.floor((full - price) / currentUnit)} coins grátis)`
+    : `Na loja: <b>${n} coins por ${brl(full)}</b> (preço normal, sem desconto)`;
+}
+$('#pkgForm').addEventListener('input', paintPkgPreview);
 
 // valor do token
 function priceToCents(v) { const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) : 0; }

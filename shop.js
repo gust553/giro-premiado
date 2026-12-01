@@ -40,6 +40,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_mp ON orders(mp_payment_id);
 `);
 if (!db.prepare('PRAGMA table_info(packages)').all().some(c => c.name === 'auto_price'))
   db.exec('ALTER TABLE packages ADD COLUMN auto_price INTEGER NOT NULL DEFAULT 0'); // 1 = preço = tokens × valor do token
+if (!db.prepare('PRAGMA table_info(packages)').all().some(c => c.name === 'discount_pct'))
+  db.exec('ALTER TABLE packages ADD COLUMN discount_pct REAL NOT NULL DEFAULT 0'); // desconto sobre o preço normal (pacotes automáticos)
 
 const OPEN = ['pending', 'claimed'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -54,7 +56,7 @@ function getConfig() {
     pixName: getSetting('pix_name', ''),
     pixCity: getSetting('pix_city', ''),
     affiliateOnPurchase: getSetting('aff_on_purchase', '1') === '1',
-    tokenPriceCents: Number(getSetting('token_price_cents', '0')),   // valor de cada token
+    tokenPriceCents: Number(getSetting('token_price_cents', '50')),  // preço normal de 1 coin (padrão R$ 0,50)
     customEnabled: getSetting('custom_enabled', '0') === '1',         // compra de quantidade livre
     customMin: Number(getSetting('custom_min', '5')),
     customMax: Number(getSetting('custom_max', '500')),
@@ -117,34 +119,52 @@ function parsePrice(v) {
   const n = Math.round(Number(String(v ?? '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100);
   return Number.isFinite(n) ? n : NaN;
 }
+// preço com desconto, terminando em ,90 (ex.: R$ 20,00 → R$ 19,90)
+function discounted(tokens, unit, pct) {
+  const raw = Math.round(tokens * unit * (1 - pct / 100));
+  if (pct <= 0) return raw;
+  return raw >= 500 && raw % 100 === 0 ? raw - 10 : raw;
+}
 function validPackage(b) {
   const tokens = parseInt(b.tokens, 10);
   if (!Number.isInteger(tokens) || tokens < 1 || tokens > 100000) return { error: 'Quantidade de coins inválida.' };
-  const auto = String(b.price ?? '').trim() === '';   // preço em branco = automático
+  const auto = String(b.price ?? '').trim() === '';   // preço em branco = automático (preço normal − desconto)
+  const discount = String(b.discount ?? '').trim() === '' ? 0 : Number(String(b.discount).replace(',', '.'));
+  if (!Number.isFinite(discount) || discount < 0 || discount > 90) return { error: 'Desconto deve ficar entre 0% e 90%.' };
   const unit = getConfig().tokenPriceCents;
   if (auto && !unit) return { error: 'Para usar preço automático, defina primeiro o preço do coin.' };
-  const price = auto ? tokens * unit : parsePrice(b.price);
+  const price = auto ? discounted(tokens, unit, discount) : parsePrice(b.price);
   if (!Number.isInteger(price) || price < 100 || price > 1_000_000_00) return { error: 'Preço inválido (o pacote precisa custar pelo menos R$ 1,00).' };
-  return { tokens, price_cents: price, auto_price: auto ? 1 : 0, label: String(b.label || '').trim().slice(0, 30) || null, highlight: b.highlight ? 1 : 0, active: b.active === false ? 0 : 1 };
+  return { tokens, price_cents: price, auto_price: auto ? 1 : 0, discount_pct: auto ? discount : 0,
+    label: String(b.label || '').trim().slice(0, 30) || null, highlight: b.highlight ? 1 : 0, active: b.active === false ? 0 : 1 };
 }
-// preço efetivo: pacotes automáticos acompanham o valor atual do token
+// Preço efetivo + dados de ancoragem (preço cheio, economia, coins "grátis", melhor valor)
 function listPackages(all = false) {
   const unit = getConfig().tokenPriceCents;
-  return db.prepare(`SELECT id, tokens, price_cents, auto_price, label, highlight, active FROM packages ${all ? '' : 'WHERE active = 1'}`).all()
-    .map(p => ({ ...p, price_cents: p.auto_price && unit ? p.tokens * unit : p.price_cents,
-                 full_cents: unit ? p.tokens * unit : null }))   // quanto custaria pelo valor normal do token
-    .sort((a, b) => a.price_cents - b.price_cents);
+  const list = db.prepare(`SELECT id, tokens, price_cents, auto_price, discount_pct, label, highlight, active FROM packages ${all ? '' : 'WHERE active = 1'}`).all()
+    .map(p => {
+      const price = p.auto_price && unit ? discounted(p.tokens, unit, p.discount_pct) : p.price_cents;
+      const full = unit ? p.tokens * unit : null;                   // quanto custaria pelo preço normal
+      const save = full && full > price ? full - price : 0;
+      return { ...p, price_cents: price, full_cents: full, save_cents: save,
+        off_pct: save ? Math.round(save / full * 100) : 0,
+        free_coins: save ? Math.floor(save / unit) : 0 };            // "equivale a N coins grátis"
+    })
+    .sort((a, b) => a.tokens - b.tokens);
+  const bestOff = Math.max(0, ...list.filter(p => p.active).map(p => p.off_pct));
+  list.forEach(p => { p.best = bestOff > 0 && !!p.active && p.off_pct === bestOff; });
+  return list;
 }
 
 function savePackage(id, b) {
   const p = validPackage(b);
   if (p.error) return p;
   if (id) {
-    const r = db.prepare('UPDATE packages SET tokens=?, price_cents=?, auto_price=?, label=?, highlight=?, active=? WHERE id=?')
-      .run(p.tokens, p.price_cents, p.auto_price, p.label, p.highlight, p.active, id);
+    const r = db.prepare('UPDATE packages SET tokens=?, price_cents=?, auto_price=?, discount_pct=?, label=?, highlight=?, active=? WHERE id=?')
+      .run(p.tokens, p.price_cents, p.auto_price, p.discount_pct, p.label, p.highlight, p.active, id);
     if (!r.changes) return { error: 'Pacote não encontrado.' };
-  } else db.prepare('INSERT INTO packages (tokens, price_cents, auto_price, label, highlight, active) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(p.tokens, p.price_cents, p.auto_price, p.label, p.highlight, p.active);
+  } else db.prepare('INSERT INTO packages (tokens, price_cents, auto_price, discount_pct, label, highlight, active) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(p.tokens, p.price_cents, p.auto_price, p.discount_pct, p.label, p.highlight, p.active);
   return { ok: true };
 }
 function deletePackage(id) {

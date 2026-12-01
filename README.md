@@ -56,6 +56,13 @@ Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do 
 - Pacote com preço **menor** que o valor normal mostra o preço riscado e "economize X%" na loja.
 - Opcional: libere a **compra de quantidade livre** (o jogador escolhe quantos coins quer, entre um mínimo e um máximo que você define). O preço é sempre calculado no servidor.
 
+**Ancoragem de preço**
+- O preço normal do coin (padrão **R$ 0,50**) aparece no topo da loja como referência.
+- Nos pacotes, informe só o **desconto (%)**: o preço é calculado sobre o preço normal e termina em ,90 (ex.: 50 coins com 20% → de ~~R$ 25,00~~ por **R$ 19,90**).
+- Cada pacote mostra o preço cheio riscado, o selo "-20%", "Você economiza R$ X", "≈ +N coins grátis" e o preço por coin comparado ao normal.
+- O pacote com maior desconto ganha o selo **MELHOR VALOR**; o marcado por você, **MAIS VENDIDO**.
+- A compra avulsa sai pelo preço normal (a âncora). Se o jogador escolher uma quantidade que um pacote cobre pelo mesmo preço ou menos, aparece a sugestão "Melhor negócio: leve o pacote".
+
 **Pix manual (sem taxas)**
 1. Em **Configuração da loja**, escolha *Pix manual* e preencha tipo e chave Pix, nome e cidade de quem recebe.
 2. O jogador escolhe o pacote e recebe um QR Code / Pix Copia e Cola com o **valor exato** e o **código do pedido** como identificador (ex.: `GP7KQ2M9XA`).

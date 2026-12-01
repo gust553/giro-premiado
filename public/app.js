@@ -339,24 +339,34 @@ async function openShop() {
   try { shopData = await api('/api/shop'); } catch (err) { return toast(err.message); }
   if (!shopData.enabled) { shopOn = false; show(); return toast('A loja está fechada no momento.', 'info'); }
   const unit = shopData.tokenPriceCents;
-  const best = Math.min(...shopData.packages.map(p => p.price_cents / p.tokens));
+  // âncora: o preço normal fica sempre visível como referência
+  $('#anchorRef').innerHTML = unit ? `${ic('coin', 'coin')} Preço normal: <b>1 coin = ${brl(unit)}</b>` : '';
   $('#pkgGrid').innerHTML = shopData.packages.map(p => {
-    const each = p.price_cents / p.tokens;
-    return `<button class="pkg ${p.highlight ? 'hot' : ''}" data-id="${p.id}">
-      ${p.highlight ? '<span class="pkg-badge">MAIS VENDIDO</span>' : p.label ? `<span class="pkg-badge soft">${esc(p.label.toUpperCase())}</span>` : ''}
-      ${ic('coin', 'coin-lg')}
-      <b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'coin' : 'coins'}</span>
-      <span class="pkg-price">${brl(p.price_cents)}</span>
-      ${p.full_cents > p.price_cents ? `<small class="pkg-old">${brl(p.full_cents)}</small>` : ''}
-      <small class="pkg-each">${brl(each)} por coin${shopData.packages.length > 1 && each === best ? ' · melhor preço' : ''}</small>
-      ${p.full_cents > p.price_cents ? `<span class="pkg-save">economize ${Math.round((1 - p.price_cents / p.full_cents) * 100)}%</span>` : ''}
+    const disc = p.save_cents > 0;
+    const badge = p.highlight ? '<span class="pkg-badge">MAIS VENDIDO</span>'
+      : p.best ? '<span class="pkg-badge best">MELHOR VALOR</span>'
+      : p.label ? `<span class="pkg-badge soft">${esc(p.label.toUpperCase())}</span>` : '';
+    return `<button class="pkg ${p.highlight ? 'hot' : ''} ${p.best ? 'best' : ''}" data-id="${p.id}">
+      ${badge}
+      ${disc ? `<span class="pkg-off">-${p.off_pct}%</span>` : ''}
+      <span class="pkg-left">${ic('coin', 'coin-lg')}
+      <span class="pkg-qty"><b class="pkg-tokens">${p.tokens}</b><span class="pkg-unit">${p.tokens === 1 ? 'coin' : 'coins'}</span></span></span>
+      <span class="pkg-right">
+      <span class="pkg-prices">
+        ${disc ? `<small class="pkg-old">De ${brl(p.full_cents)}</small>` : '<small class="pkg-old none">Preço normal</small>'}
+        <span class="pkg-price">${disc ? '<small>por</small> ' : ''}${brl(p.price_cents)}</span>
+      </span>
+      ${disc ? `<span class="pkg-save">Você economiza ${brl(p.save_cents)}</span>` : `<span class="pkg-each">${brl(p.price_cents / p.tokens)} por coin</span>`}
+      ${p.free_coins > 0 ? `<span class="pkg-free">≈ +${p.free_coins} coins grátis</span>` : ''}
+      ${disc ? `<span class="pkg-each">${brl(p.price_cents / p.tokens)} por coin <s>${brl(unit)}</s></span>` : ''}
+      </span>
     </button>`;
   }).join('') || '<p class="muted center">Nenhum pacote disponível agora.</p>';
   // compra de quantidade livre, pelo valor do token
   const c = shopData.custom;
   $('#customBuy').classList.toggle('hidden', !c);
   if (c) {
-    $('#unitPrice').textContent = `1 coin = ${brl(unit)}`;
+    $('#unitPrice').textContent = `preço normal · 1 coin = ${brl(unit)}`;
     $('#customRange').textContent = `De ${c.min} a ${c.max} coins.`;
     const q = $('#customQty'); q.min = c.min; q.max = c.max;
     if (!q.value) q.value = c.min;
@@ -434,9 +444,26 @@ function customQty() {
 function paintCustom() {
   const n = parseInt($('#customQty').value, 10), c = shopData.custom;
   const ok = Number.isInteger(n) && n >= c.min && n <= c.max;
-  $('#customTotal').textContent = ok ? brl(n * shopData.tokenPriceCents) : '';
+  const total = ok ? n * shopData.tokenPriceCents : 0;
+  $('#customTotal').textContent = ok ? brl(total) : '';
   $('#customGo').disabled = !ok;
+  // ancoragem: se um pacote dá mais coins pelo mesmo preço ou menos, sugere o pacote
+  const better = ok && shopData.packages
+    .filter(p => p.tokens >= n && p.price_cents <= total)
+    .sort((a, b) => b.tokens - a.tokens || a.price_cents - b.price_cents)[0];
+  const up = $('#upsell');
+  up.classList.toggle('hidden', !better);
+  if (better) {
+    const extra = better.tokens - n, diff = total - better.price_cents;
+    up.dataset.id = better.id;
+    const html = `${ic('sparkles')}<span>Melhor negócio: leve <b>${better.tokens} coins por ${brl(better.price_cents)}</b>` +
+      (extra > 0 ? ` (+${extra} coins` + (diff > 0 ? ` e ${brl(diff)} a menos)` : ')') : diff > 0 ? ` (${brl(diff)} a menos)` : '') + '</span>';
+    // só redesenha se mudou (redesenhar durante o clique faria o navegador perder o clique)
+    if (up.dataset.html !== html) { up.dataset.html = html; up.innerHTML = html; }
+  }
 }
+$('#upsell').onmousedown = e => e.preventDefault(); // não tira o foco do campo
+$('#upsell').onclick = () => document.querySelector(`.pkg[data-id="${$('#upsell').dataset.id}"]`)?.click();
 $('#customQty').oninput = paintCustom;
 $('#customQty').onblur = () => { const n = customQty(); if (n) $('#customQty').value = n; paintCustom(); };
 document.querySelectorAll('.qty-btn').forEach(b => b.onclick = () => {

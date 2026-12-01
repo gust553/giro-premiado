@@ -178,16 +178,17 @@
       <form id="pkgForm" class="grid-form">
         <input type="hidden" name="id">
         <div><label>Quantidade de coins</label><input name="tokens" type="number" min="1" required placeholder="10"></div>
-        <div><label>Preço do pacote (R$)</label><input name="price" inputmode="decimal" placeholder="vazio = automático"></div>
+        <div><label>Desconto (%)</label><input name="discount" inputmode="decimal" placeholder="Ex.: 20"></div>
+        <div><label>Ou preço fixo (R$)</label><input name="price" inputmode="decimal" placeholder="vazio = usa o desconto"></div>
         <div><label>Etiqueta (opcional)</label><input name="label" maxlength="30" placeholder="Ex.: Promoção"></div>
         <div><label><input type="checkbox" name="highlight"> Mais vendido</label>
              <label><input type="checkbox" name="active" checked> Ativo na loja</label></div>
         <div class="row"><button class="btn primary">Salvar pacote</button><button type="button" class="btn ghost" id="pkgCancel">Cancelar</button></div>
       </form>
-      <div class="hint">Deixe o preço <b>vazio</b> para o pacote custar automaticamente <b>coins × preço do coin</b>. Coloque um preço menor para dar desconto: a loja mostra "economize X%".</div>
+      <div class="hint" id="pkgPreview">Informe o <b>desconto</b> sobre o preço normal (coins × preço do coin). O preço sai com final ,90 e a loja mostra o preço cheio riscado, a economia e os coins "grátis". Use o preço fixo só se quiser um valor exato.</div>
       <div id="pkgMsg" class="msg"></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Pacote</th><th>Preço</th><th>Preço por coin</th><th>Desconto</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Pacote</th><th>De</th><th>Por</th><th>Preço por coin</th><th>Desconto</th><th>Status</th><th></th></tr></thead>
         <tbody id="pkgBody"></tbody>
       </table></div>
     </div>
