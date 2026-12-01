@@ -103,6 +103,7 @@ function requireAdmin(req, res, next) {
 
 // ID da plataforma: pedido no cadastro só quando ativado no admin
 const pidRequired = () => getSetting('require_platform_id', '1') === '1';
+const approvalRequired = () => getSetting('require_approval', '1') === '1';   // 0 = contas novas já entram aprovadas
 
 function publicUser(u) {
   return { id: u.id, name: u.name, email: u.email, phone: u.phone, platform_id: u.platform_id,
@@ -158,6 +159,16 @@ function normalizeLink(channel, raw) {
   return { link: v };
 }
 
+// aprova a conta: libera coins, conta o convite (com a checagem antifraude) e entrega o bônus de boas-vindas
+function approveUser(id, req) {
+  let referral = null;
+  tx(() => {
+    db.prepare('UPDATE users SET verified = 1 WHERE id = ?').run(id);
+    referral = aff.onVerified(id, req); bonus.onApproved(id, req);
+  });
+  return referral;
+}
+
 // ---------- usuário ----------
 app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
   let { name, email, phone, password, platform_id } = req.body || {};
@@ -201,6 +212,7 @@ app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
   af.touchDevice(id, req);
   af.logEvent('register', { req, userId: id });
   bonus.onRegister(id, req);
+  if (!approvalRequired()) approveUser(id, req);   // aprovação automática (desligada no admin)
   sign({ id, role: 'user' }, res, 'session', 24 * 7);
   res.json({ ok: true });
 });
@@ -477,10 +489,8 @@ app.patch('/api/admin/users/:id', (req, res) => {
   const { verified, blocked } = req.body || {};
   let referral = null;
   if (verified !== undefined) {
-    tx(() => {
-      db.prepare('UPDATE users SET verified = ? WHERE id = ?').run(verified ? 1 : 0, user.id);
-      if (verified && !user.verified) { referral = aff.onVerified(user.id, req); bonus.onApproved(user.id, req); }
-    });
+    if (verified && !user.verified) referral = approveUser(user.id, req);
+    else db.prepare('UPDATE users SET verified = ? WHERE id = ?').run(verified ? 1 : 0, user.id);
   }
   if (blocked !== undefined) {
     db.prepare('UPDATE users SET blocked = ? WHERE id = ?').run(blocked ? 1 : 0, user.id);
@@ -656,13 +666,17 @@ app.delete('/api/admin/prizes/:id', (req, res) => {
 // configuração do resgate
 app.get('/api/admin/settings', (req, res) => {
   res.json({ redeem_channel: getSetting('redeem_channel', 'none'), redeem_link: getSetting('redeem_link', ''),
-             require_platform_id: pidRequired() });
+             require_platform_id: pidRequired(), require_approval: approvalRequired(),
+             pending: db.prepare('SELECT COUNT(*) c FROM users WHERE verified = 0 AND blocked = 0').get().c });
 });
 
-// cadastro: pedir ou não o ID da plataforma
+// cadastro: pedir ou não o ID da plataforma e aprovar ou não as contas manualmente
 app.put('/api/admin/settings/signup', (req, res) => {
-  setSetting('require_platform_id', req.body?.require_platform_id ? '1' : '0');
-  res.json({ ok: true, require_platform_id: pidRequired() });
+  const b = req.body || {};
+  if ('require_platform_id' in b) setSetting('require_platform_id', b.require_platform_id ? '1' : '0');
+  if ('require_approval' in b) setSetting('require_approval', b.require_approval ? '1' : '0');
+  res.json({ ok: true, require_platform_id: pidRequired(), require_approval: approvalRequired(),
+             pending: db.prepare('SELECT COUNT(*) c FROM users WHERE verified = 0 AND blocked = 0').get().c });
 });
 
 app.put('/api/admin/settings', (req, res) => {

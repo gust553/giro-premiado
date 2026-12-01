@@ -397,7 +397,17 @@ $('#reviewBody').onclick = async e => {
 async function loadSignup() {
   const cfg = await api('/api/admin/settings');
   $('#pidToggle').checked = cfg.require_platform_id;
+  $('#approvalToggle').checked = cfg.require_approval;
 }
+$('#approvalToggle').onchange = async e => {
+  try {
+    const r = await api('/api/admin/settings/signup', { method: 'PUT', body: { require_approval: e.target.checked } });
+    $('#signupMsg').className = 'msg ok';
+    $('#signupMsg').textContent = r.require_approval ? 'Contas novas agora ficam pendentes até você aprovar.'
+      : 'Contas novas agora entram aprovadas automaticamente.' + (r.pending ? ` ${r.pending === 1 ? 'A conta que já estava pendente continua' : `As ${r.pending} contas que já estavam pendentes continuam`} aguardando você na aba Usuários.` : '');
+    loadStats();
+  } catch (err) { $('#signupMsg').className = 'msg err'; $('#signupMsg').textContent = err.message; e.target.checked = !e.target.checked; }
+};
 $('#pidToggle').onchange = async e => {
   try {
     const r = await api('/api/admin/settings/signup', { method: 'PUT', body: { require_platform_id: e.target.checked } });
