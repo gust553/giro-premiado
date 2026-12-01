@@ -19,6 +19,7 @@ const fmtPhone = p => p.length >= 10 ? `(${p.slice(0, 2)}) ${p.slice(2, -4)}-${p
 function showLogin(step = 'password') {
   $('#loginView').classList.remove('hidden'); $('#panel').classList.add('hidden');
   $('#logoutBtn').classList.add('hidden'); $('#logoutAllBtn').classList.add('hidden');
+  if (typeof stopActivity === 'function') stopActivity();
   $('#loginForm').classList.toggle('hidden', step !== 'password');
   $('#codeForm').classList.toggle('hidden', step === 'password');
   $('#setupBox').classList.toggle('hidden', step !== 'setup');
@@ -28,7 +29,87 @@ function showLogin(step = 'password') {
 function showPanel() {
   $('#loginView').classList.add('hidden'); $('#panel').classList.remove('hidden');
   $('#logoutBtn').classList.remove('hidden'); $('#logoutAllBtn').classList.remove('hidden');
+  $('#bellBtn').classList.remove('hidden');
+  startActivity();
+  let dismissed = false; try { dismissed = sessionStorage.getItem('notifyBannerNo') === '1'; } catch {}
+  $('#notifyBanner').classList.toggle('hidden', !!myEndpoint() || dismissed);
+  if (location.hash.length > 1) { const l = decodeURIComponent(location.hash.slice(1)); history.replaceState(null, '', '/admin'); setTimeout(() => openLink(l), 300); }
 }
+
+// ---------- central de atividades ----------
+let actLast = 0, actTimer = null, actItems = [], actRead = 0, actFirst = true;
+const ago = s => { const m = Math.max(0, Math.round((Date.now() - new Date(s.replace(' ', 'T') + 'Z')) / 60000));
+  return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : fmtDate(s); };
+function startActivity() { clearInterval(actTimer); actLast = 0; actItems = []; actFirst = true; pollActivity(); actTimer = setInterval(() => { if (document.visibilityState === 'visible' || Date.now() % 30000 < 8000) pollActivity(); }, 8000); }
+function stopActivity() { clearInterval(actTimer); $('#bellBtn').classList.add('hidden'); document.title = 'Giro Premiado · Admin'; }
+async function pollActivity() {
+  let r; try { r = await api('/api/admin/activity' + (actLast ? '?after=' + actLast : '')); } catch { return; }
+  actRead = r.readUpTo;
+  if (r.items.length) {
+    actItems = [...r.items, ...actItems].slice(0, 100);
+    actLast = Math.max(actLast, ...r.items.map(i => i.id));
+    if (!actFirst) announce(r.items);
+  }
+  actFirst = false;
+  $('#bellCount').textContent = r.unread > 99 ? '99+' : r.unread;
+  $('#bellCount').classList.toggle('hidden', !r.unread);
+  $('#bellBtn').classList.toggle('has-urgent', actItems.some(i => i.urgent && i.id > actRead));
+  document.title = (r.unread ? `(${r.unread}) ` : '') + 'Giro Premiado · Admin';
+  if (!$('#actPanel').classList.contains('hidden')) paintActivity();
+}
+function paintActivity() {
+  $('#actList').innerHTML = actItems.map(i => `<li class="act-item${i.id > actRead ? ' unread' : ''}${i.urgent ? ' urgent' : ''}" data-link="${escA(i.link)}" data-id="${i.id}">
+      <b>${esc(i.title)}</b>${i.body ? `<span>${esc(i.body)}</span>` : ''}<small>${ago(i.created_at)}</small></li>`).join('')
+    || '<li class="act-empty">Nenhuma atividade ainda. Compras, cadastros e prêmios aparecem aqui.</li>';
+}
+// chegou algo novo com o painel aberto: aviso na tela, som e vibração; atualiza o que estiver aberto
+function announce(items) {
+  const top = items.find(i => i.urgent) || items[0];
+  const t = $('#admToast');
+  t.innerHTML = `<b>${esc(top.title)}</b>${top.body ? `<span>${esc(top.body)}</span>` : ''}${items.length > 1 ? `<small>+${items.length - 1} outra(s) atividade(s)</small>` : ''}`;
+  t.dataset.link = top.link || ''; t.classList.toggle('urgent', !!top.urgent); t.classList.remove('hidden');
+  clearTimeout(t.timer); t.timer = setTimeout(() => t.classList.add('hidden'), top.urgent ? 20000 : 7000);
+  chime(!!top.urgent);
+  try { navigator.vibrate?.(top.urgent ? [300, 100, 300, 100, 500] : 120); } catch {}
+  loadStats();
+  const tab = document.querySelector('.admin-tabs button.active')?.dataset.tab, types = new Set(items.map(i => i.type));
+  if (tab === 'shop' && [...types].some(x => x.startsWith('order'))) loadShop();
+  if (tab === 'users' && types.has('signup')) loadUsers();
+  if (tab === 'spins' && types.has('prize_won')) loadSpins();
+}
+let actx = null;
+addEventListener('pointerdown', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {} }, { capture: true });
+function chime(urgent) {   // compra: "cha-ching" (3 notas); outros: um toque suave
+  if (!actx || actx.state !== 'running') return;
+  const notes = urgent ? [1318, 1760, 2637] : [988];
+  notes.forEach((f, i) => { const t = actx.currentTime + i * .11, o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(urgent ? .35 : .2, t + .01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (urgent ? .5 : .35)); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + .55); });
+}
+// abre o lugar certo do painel: "shop:CODIGO", "users:email", "spins:CODIGO", "aff", "fraud"...
+function openLink(link) {
+  if (!link) return;
+  const [tab, arg] = link.split(/:(.*)/s);
+  if (tab === 'shop' && arg) { $('#orderFilter').value = ''; $('#orderSearch').value = arg; }
+  if (tab === 'users') $('#userSearch').value = arg || '';
+  if (tab === 'spins') { $('#spinSearch').value = arg || ''; $('#onlyPending').checked = false; }
+  const btn = document.querySelector(`.admin-tabs button[data-tab="${tab}"]`);
+  if (btn) { btn.click(); setTimeout(() => document.querySelector(`[data-panel="${tab}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); }
+  closeActivity();
+}
+function openActivity() { paintActivity(); $('#actPanel').classList.remove('hidden'); }
+function closeActivity() { $('#actPanel').classList.add('hidden'); }
+async function markAllRead() { try { const r = await api('/api/admin/activity/read', { method: 'POST', body: { upTo: actLast } }); actRead = r.readUpTo; } catch {} pollActivity(); }
+$('#bellBtn').onclick = () => $('#actPanel').classList.contains('hidden') ? openActivity() : closeActivity();
+$('#actClose').onclick = closeActivity;
+$('#actReadAll').onclick = markAllRead;
+$('#actList').onclick = e => { const li = e.target.closest('.act-item'); if (!li) return; openLink(li.dataset.link); markAllRead(); };
+// notificação tocada com o painel já aberto: o endereço muda só depois do "#", sem recarregar a página
+addEventListener('hashchange', () => {
+  if (location.hash.length < 2 || $('#panel').classList.contains('hidden')) return;
+  const l = decodeURIComponent(location.hash.slice(1)); history.replaceState(null, '', '/admin'); openLink(l);
+});
+$('#admToast').onclick = () => { $('#admToast').classList.add('hidden'); openLink($('#admToast').dataset.link); markAllRead(); };
 
 // etapa 1: usuário e senha
 $('#loginForm').onsubmit = async e => {
@@ -59,8 +140,29 @@ $('#logoutAllBtn').onclick = async () => {
   await api('/api/admin/logout-all', { method: 'POST' }); showLogin();
 };
 
+$('#logoutAllBtn2').onclick = () => $('#logoutAllBtn').click();
+
+// celular: as tabelas viram cartões; cada informação ganha o nome da coluna (lido do cabeçalho da tabela)
+function labelTables() {
+  for (const table of document.querySelectorAll('#panel table')) {
+    const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    if (!heads.length) continue;
+    for (const tr of table.querySelectorAll('tbody tr')) {
+      let i = 0;
+      for (const td of tr.children) { if (!td.hasAttribute('data-label')) td.setAttribute('data-label', td.colSpan > 1 ? '' : heads[i] || ''); i += td.colSpan || 1; }
+    }
+  }
+}
+let labelQueued = false;
+new MutationObserver(() => { if (!labelQueued) { labelQueued = true; queueMicrotask(() => { labelQueued = false; labelTables(); }); } })
+  .observe($('#panel'), { childList: true, subtree: true });
+
+// app instalável do painel (e base para os avisos no celular)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
 document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
+  b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });   // celular: aba escolhida fica visível
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
   ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements, bonus: loadBonus, events: loadEvents })[b.dataset.tab]();
 });
@@ -399,8 +501,55 @@ async function loadSignup() {
   const cfg = await api('/api/admin/settings');
   $('#pidToggle').checked = cfg.require_platform_id;
   $('#approvalToggle').checked = cfg.require_approval;
-  loadBackupStatus();
+  loadBackupStatus(); loadNotify();
 }
+// ---------- avisos no celular do admin ----------
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const myEndpoint = () => { try { return localStorage.getItem('adminPush') || ''; } catch { return ''; } };
+async function loadNotify() {
+  const d = await api('/api/admin/notify');
+  const here = !!myEndpoint();
+  $('#notifyStatus').innerHTML = (here ? '<span class="badge ok">Ativo neste aparelho</span> ' : '<span class="badge wait">Desligado neste aparelho</span> ')
+    + `<b>${d.devices}</b> aparelho(s) recebendo os avisos.`;
+  $('#notifyOn').classList.toggle('hidden', here); $('#notifyOff').classList.toggle('hidden', !here);
+  $('#iosInstallHint').classList.toggle('hidden', !(isIOS && !standalone));
+  $('#notifyTypes').innerHTML = Object.entries(d.types).map(([k, t]) => `<label class="check"><input type="checkbox" data-ntype="${k}" ${d.prefs[k] ? 'checked' : ''} ${t.always ? 'disabled' : ''}> ${esc(t.label)}${t.always ? ' <small class="hint">(sempre)</small>' : ''}</label>`).join('');
+}
+$('#notifyBannerBtn').onclick = () => { $('#notifyBanner').classList.add('hidden'); openLink('signup'); setTimeout(() => $('#notifyStatus').scrollIntoView({ behavior: 'smooth', block: 'center' }), 400); };
+$('#notifyBannerNo').onclick = () => { $('#notifyBanner').classList.add('hidden'); try { sessionStorage.setItem('notifyBannerNo', '1'); } catch {} };
+$('#notifyTypes').onchange = async e => {
+  const k = e.target.dataset.ntype; if (!k) return;
+  try { await api('/api/admin/notify', { method: 'PUT', body: { [k]: e.target.checked } }); } catch (err) { e.target.checked = !e.target.checked; alert(err.message); }
+};
+$('#notifyOn').onclick = async () => {
+  const msg = $('#notifyMsg'); msg.className = 'msg'; msg.textContent = 'Ativando...';
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window))
+      throw new Error(isIOS && !standalone ? 'No iPhone, instale o painel na Tela de Início e abra por lá (veja a dica acima).' : 'Este navegador não aceita notificações. Use o Chrome (Android/computador) ou o Safari com o painel instalado (iPhone).');
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Permissão negada. Libere as notificações deste site nas configurações do navegador.');
+    const { key } = await api('/api/admin/notify');
+    const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+    const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4));
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+    await api('/api/admin/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+    try { localStorage.setItem('adminPush', sub.endpoint); } catch {}
+    msg.className = 'msg ok'; msg.textContent = 'Pronto! Este aparelho vai receber os avisos. Toque em "Enviar aviso de teste" para conferir.';
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+  loadNotify();
+};
+$('#notifyOff').onclick = async () => {
+  await api('/api/admin/push/unsubscribe', { method: 'POST', body: { endpoint: myEndpoint() } }).catch(() => {});
+  try { localStorage.removeItem('adminPush'); } catch {}
+  $('#notifyMsg').className = 'msg'; $('#notifyMsg').textContent = 'Avisos desligados neste aparelho.'; loadNotify();
+};
+$('#notifyTest').onclick = async () => {
+  try { const r = await api('/api/admin/push/test', { method: 'POST' });
+    $('#notifyMsg').className = r.ok ? 'msg ok' : 'msg err';
+    $('#notifyMsg').textContent = r.ok ? `Aviso de teste enviado para ${r.ok} aparelho(s).` : 'Nenhum aparelho ativo ainda: toque em "Ativar avisos neste aparelho".';
+  } catch (err) { $('#notifyMsg').className = 'msg err'; $('#notifyMsg').textContent = err.message; }
+};
+
 async function loadBackupStatus() {
   const s = await api('/api/admin/backup/status');
   const last = s.last ? `Último backup: <b>${fmtDate(s.last.at.slice(0, 19).replace('T', ' '))}</b> (${(s.last.size / 1024).toFixed(0)} KB)` : 'Nenhum backup ainda (o primeiro sai 1 minuto depois de o site ligar).';

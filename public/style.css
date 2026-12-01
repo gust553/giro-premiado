@@ -905,3 +905,67 @@ html, body { overflow-x: clip; }
 .link-btn { display: block; margin: 10px auto 0; padding: 8px 12px; border: 0; background: none; color: var(--muted); font: 500 13px/1.2 var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link-btn:hover { color: var(--text); }
 .backup-status { line-height: 1.9; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.02); }
+
+/* ================= painel admin no celular ================= */
+@media (max-width: 700px) {
+  body.admin .hide-mobile { display: none !important; }
+  body.admin header.top { position: static; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }   /* quem fica preso no topo são as abas */
+  body.admin .brand-name { font-size: 15px; }
+  body.admin .wrap { padding: 12px; }
+  body.admin .card { padding: 16px; border-radius: 16px; }
+  /* números: grade compacta de 3 colunas */
+  body.admin .stats { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  body.admin .stat { padding: 10px; border-radius: 12px; }
+  body.admin .stat small { font-size: 10.5px; line-height: 1.25; }
+  body.admin .stat b { font-size: 19px; margin-top: 4px; }
+  /* abas: uma linha que desliza para o lado, presa no topo ao rolar */
+  body.admin .admin-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 30;
+    margin: 0 -12px 12px; padding: 8px 12px; background: rgba(7,7,11,.96); border-bottom: 1px solid var(--line); scroll-padding: 0 12px; }
+  body.admin .admin-tabs::-webkit-scrollbar { display: none; }
+  body.admin .admin-tabs button { flex: 0 0 auto; white-space: nowrap; padding: 9px 12px; }
+  /* tabelas viram cartões */
+  body.admin .table-wrap { overflow: visible; }
+  body.admin #panel table, body.admin #panel tbody, body.admin #panel tr, body.admin #panel td { display: block; width: 100%; }
+  body.admin #panel thead { display: none; }
+  body.admin #panel tbody tr { border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; margin-bottom: 10px; background: rgba(255,255,255,.02); }
+  body.admin #panel tbody tr:hover td { background: none; }
+  body.admin #panel td { position: relative; border: 0; padding: 7px 0 7px 38%; min-height: 34px; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+  body.admin #panel td + td { border-top: 1px dashed var(--line); }
+  body.admin #panel td::before { content: attr(data-label); position: absolute; left: 0; top: 9px; width: 34%; text-align: left; color: var(--faint); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; line-height: 1.3; }
+  body.admin #panel td[data-label=""]::before { display: none; }
+  body.admin #panel td[data-label=""] { padding-left: 0; }
+  body.admin #panel td[colspan] { padding-left: 0; text-align: center; }
+  body.admin #panel td .row { justify-content: flex-end; }
+  body.admin #panel td .btn { min-height: 40px; }
+  body.admin input, body.admin select, body.admin textarea { font-size: 16px; }   /* evita o zoom automático do iPhone */
+}
+.admin-tabs button.active .badge { background: rgba(42,25,0,.85); color: #ffd98a; }
+
+/* ================= central de atividades do admin ================= */
+.bell-btn { position: relative; }
+.bell-count { position: absolute; top: -4px; right: -4px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--gold-grad); color: #2a1900; font: 800 11px/19px var(--font); text-align: center; }
+.bell-btn.has-urgent { border-color: rgba(52,211,154,.6); animation: bellPulse 1.4s ease-in-out infinite; }
+.bell-btn.has-urgent .bell-count { background: #34d39a; color: #04140d; }
+@keyframes bellPulse { 50% { box-shadow: 0 0 0 6px rgba(52,211,154,.18); } }
+.act-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 90; width: min(420px, 100vw); display: flex; flex-direction: column;
+  background: rgba(14,14,21,.98); border-left: 1px solid var(--line-2); box-shadow: -30px 0 60px -20px rgba(0,0,0,.8); animation: slideIn .2s ease-out; }
+@keyframes slideIn { from { transform: translateX(30px); opacity: 0; } }
+.act-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+.act-head b { font: 700 17px var(--display); }
+.act-list { list-style: none; margin: 0; padding: 8px; overflow-y: auto; flex: 1; }
+.act-item { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; cursor: pointer; border: 1px solid transparent; margin-bottom: 4px; }
+.act-item:hover { background: rgba(255,255,255,.03); }
+.act-item b { font-size: 14px; }
+.act-item span { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.act-item small { font-size: 11.5px; color: var(--faint); }
+.act-item.unread { background: rgba(242,196,109,.06); border-color: rgba(242,196,109,.18); }
+.act-item.urgent.unread { background: rgba(52,211,154,.08); border-color: rgba(52,211,154,.35); }
+.act-empty { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 14px; }
+.adm-toast { position: fixed; z-index: 95; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 24px));
+  display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; border-radius: 14px; cursor: pointer;
+  background: rgba(23,23,34,.98); border: 1px solid rgba(242,196,109,.45); box-shadow: 0 24px 50px -12px rgba(0,0,0,.85); animation: dropIn .3s cubic-bezier(.2,1.2,.4,1); }
+.adm-toast b { font-size: 15px; } .adm-toast span { font-size: 13px; color: var(--muted); } .adm-toast small { font-size: 12px; color: var(--faint); }
+.adm-toast.urgent { border-color: rgba(52,211,154,.7); box-shadow: 0 0 0 4px rgba(52,211,154,.15), 0 24px 50px -12px rgba(0,0,0,.85); }
+@keyframes dropIn { from { opacity: 0; transform: translate(-50%, -16px); } }
+.notify-types { display: grid; gap: 6px; margin-top: 12px; }
+.notify-types .check { font-size: 14px; }

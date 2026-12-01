@@ -128,6 +128,8 @@ function redeemCode() {
 function logEvent(type, { req, userId = null, detail = null } = {}) {
   db.prepare('INSERT INTO security_events (type, user_id, ip, device, detail) VALUES (?, ?, ?, ?, ?)')
     .run(type, userId, req?.ip || null, req?.device || null, detail ? String(detail).slice(0, 300) : null);
+  // vira aviso para o admin (central de atividades e notificação no celular)
+  try { require('./activity').fromEvent(type, userId, detail); } catch (e) { console.error('central de atividades:', e.message); }
 }
 
 // Para cada usuário, quantas OUTRAS contas compartilham aparelho ou IP com ele

@@ -58,7 +58,7 @@ function unsubscribe(endpoint, userId) {
 const isSubscribed = userId => !!db.prepare('SELECT 1 FROM push_subs WHERE user_id = ?').get(userId);
 
 // envia para uma lista de assinaturas; remove as que o serviço diz que não existem mais
-async function sendTo(subs, payload) {
+async function sendTo(subs, payload, table = 'push_subs') {
   const body = JSON.stringify(payload);
   let ok = 0, gone = 0, failed = 0;
   await Promise.all(subs.map(async s => {
@@ -70,7 +70,7 @@ async function sendTo(subs, payload) {
       if (!res.ok) throw Object.assign(new Error(`serviço de push respondeu ${res.status}`), { statusCode: res.status });
       ok++;
     } catch (e) {
-      if (e.statusCode === 404 || e.statusCode === 410) { unsubscribe(s.endpoint); gone++; }
+      if (e.statusCode === 404 || e.statusCode === 410) { db.prepare(`DELETE FROM ${table} WHERE endpoint = ?`).run(s.endpoint); gone++; }
       else { failed++; console.error('push:', e.statusCode || '', e.message); }
     }
   }));
@@ -80,4 +80,16 @@ const toUser = (userId, payload) => sendTo(db.prepare('SELECT * FROM push_subs W
 const toAll = payload => sendTo(db.prepare('SELECT * FROM push_subs').all(), payload);
 const count = () => db.prepare('SELECT COUNT(*) c FROM push_subs').get().c;
 
-module.exports = { publicKey, subscribe, unsubscribe, isSubscribed, toUser, toAll, count };
+// ---------- aparelhos do admin (avisos de compras, cadastros, prêmios...) ----------
+function adminSubscribe(sub) {
+  const endpoint = String(sub?.endpoint || ''), p256dh = String(sub?.keys?.p256dh || ''), auth = String(sub?.keys?.auth || '');
+  if (!validEndpoint(endpoint) || endpoint.length > 1000 || !/^[\w-]{20,200}$/.test(p256dh) || !/^[\w-]{10,100}$/.test(auth))
+    throw Object.assign(new Error('Assinatura de notificação inválida.'), { status: 400 });
+  db.prepare(`INSERT INTO admin_push_subs (endpoint, p256dh, auth) VALUES (?, ?, ?)
+    ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`).run(endpoint, p256dh, auth);
+}
+const adminUnsubscribe = endpoint => db.prepare('DELETE FROM admin_push_subs WHERE endpoint = ?').run(String(endpoint || ''));
+const adminCount = () => db.prepare('SELECT COUNT(*) c FROM admin_push_subs').get().c;
+const toAdmins = payload => sendTo(db.prepare('SELECT * FROM admin_push_subs').all(), payload, 'admin_push_subs');
+
+module.exports = { publicKey, subscribe, unsubscribe, isSubscribed, toUser, toAll, count, adminSubscribe, adminUnsubscribe, adminCount, toAdmins };

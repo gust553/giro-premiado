@@ -43,7 +43,8 @@ self.addEventListener('push', e => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Giro Premiado', body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || 'Giro Premiado', {
     body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: d.tag || undefined,
-    data: { url: d.url || '/' }, vibrate: [120, 60, 120],
+    data: { url: d.url || '/' }, vibrate: d.urgent ? [400, 120, 400, 120, 700] : [120, 60, 120],
+    requireInteraction: !!d.urgent, renotify: !!d.tag,   // compra para conferir: fica na tela até o admin tocar
   }));
 });
 self.addEventListener('notificationclick', e => {

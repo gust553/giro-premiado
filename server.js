@@ -20,6 +20,7 @@ const push = require('./push');
 const limits = require('./limits');
 const mp = require('./mercadopago');
 const backup = require('./backup');
+const activity = require('./activity');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -456,6 +457,9 @@ app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
       };
     });
     af.touchDevice(req.user.id, req);
+    if (!result.prize.is_loss)   // aviso para o admin: prêmio para entregar
+      activity.add('prize_won', { link: 'spins:' + result.code, title: `🏆 ${req.user.name} ganhou ${result.prize.name}`,
+        body: `Código do resgate ${result.code}${result.legendary ? ' · Roleta Lendária' : ''}. Entregue quando o ganhador chamar.` });
     res.json(result);
   } catch (e) {
     res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao girar a roleta.' });
@@ -781,6 +785,21 @@ app.get('/api/admin/spins', (req, res) => {
 app.patch('/api/admin/spins/:id', (req, res) => {
   db.prepare('UPDATE spins SET delivered = ? WHERE id = ?').run(req.body?.delivered ? 1 : 0, req.params.id);
   res.json({ ok: true });
+});
+
+// central de atividades e avisos no celular do admin
+app.get('/api/admin/activity', (req, res) => res.json(activity.list(Number(req.query.after) || 0)));
+app.post('/api/admin/activity/read', (req, res) => res.json(activity.markRead(req.body?.upTo)));
+app.get('/api/admin/notify', (req, res) => res.json({ prefs: activity.prefs(), types: activity.TYPES, devices: push.adminCount(), key: push.publicKey() }));
+app.put('/api/admin/notify', (req, res) => res.json({ prefs: activity.setPrefs(req.body || {}) }));
+app.post('/api/admin/push/subscribe', af.limit('admin_push_sub', 20, 3600_000), (req, res) => {
+  try { push.adminSubscribe(req.body?.subscription); res.json({ ok: true, devices: push.adminCount() }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/push/unsubscribe', (req, res) => { push.adminUnsubscribe(req.body?.endpoint); res.json({ ok: true, devices: push.adminCount() }); });
+app.post('/api/admin/push/test', af.limit('admin_push_test', 10, 3600_000), async (req, res) => {
+  const r = await push.toAdmins({ title: '🔔 Avisos do Giro Premiado ligados', body: 'Assim vão chegar as compras, cadastros e prêmios.', url: '/admin', tag: 'adm-test', urgent: false });
+  res.json(r);
 });
 
 // backup automático (diário, com cópia externa criptografada opcional)
