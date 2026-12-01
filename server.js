@@ -1,9 +1,11 @@
 require('./env');
 const express = require('express');
+const compression = require('compression');
+const crypto = require('crypto');
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const { db, tx, getSetting, setSetting } = require('./db');
@@ -38,6 +40,7 @@ if (weak) {
 
 const app = express();
 app.disable('x-powered-by');
+app.use(compression());   // textos (HTML, CSS, JS, JSON) vão comprimidos: ~4x menos dados no celular
 // Atrás de proxy (Nginx, Cloudflare, Railway, Render...) defina TRUST_PROXY=1 para pegar o IP real
 const tp = process.env.TRUST_PROXY;
 if (tp) app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp);
@@ -68,7 +71,31 @@ app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'Requisição inválida.' });
   next();
 });
-app.use(express.static(path.join(__dirname, 'public')));
+// ---------- arquivos do site com cache inteligente ----------
+// Cada CSS/JS ganha uma "impressão digital" (?v=...) no HTML. O celular guarda o arquivo por 1 ano e só baixa de novo
+// quando o arquivo muda (a impressão digital muda a cada atualização do site).
+const PUB = path.join(__dirname, 'public');
+const assetVer = {};
+for (const f of fs.readdirSync(PUB)) if (/\.(js|css|svg)$/.test(f) && f !== 'sw.js')
+  assetVer['/' + f] = crypto.createHash('sha1').update(fs.readFileSync(path.join(PUB, f))).digest('hex').slice(0, 10);
+const htmlCache = {};
+function versionedHtml(file) {
+  if (!htmlCache[file]) htmlCache[file] = fs.readFileSync(path.join(PUB, file), 'utf8')
+    .replace(/(src|href)="(\/[\w.-]+\.(?:js|css|svg))"/g, (m, a, u) => assetVer[u] ? `${a}="${u}?v=${assetVer[u]}"` : m);
+  return htmlCache[file];
+}
+const sendHtml = file => (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('html').send(versionedHtml(file)); };
+app.get(['/', '/index.html'], sendHtml('index.html'));
+app.get('/admin', sendHtml('admin.html'));
+app.use(express.static(PUB, {
+  index: false, cacheControl: false,
+  setHeaders(res, file) {
+    const q = res.req.query || {};
+    if (q.v && assetVer['/' + path.basename(file)] === q.v) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    else if (/[\\/](fonts|icons)[\\/]/.test(file)) res.set('Cache-Control', 'public, max-age=2592000');   // 30 dias
+    else res.set('Cache-Control', 'no-cache');   // sempre confere se mudou (resposta 304 rápida quando não mudou)
+  },
+}));
 
 // usado pela hospedagem para saber se o site está no ar
 app.get('/healthz', (req, res) => { db.prepare('SELECT 1').get(); res.type('text').send('ok'); });
@@ -716,7 +743,7 @@ app.patch('/api/admin/spins/:id', (req, res) => {
 
 // backup: baixa uma cópia completa do banco de dados
 app.get('/api/admin/backup', (req, res) => {
-  const fs = require('fs'), os = require('os');
+  const os = require('os');
   const file = path.join(os.tmpdir(), `giro-backup-${Date.now()}.db`);
   try {
     db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
@@ -729,7 +756,6 @@ app.get('/api/admin/backup', (req, res) => {
   }
 });
 
-app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
 // quando a Roleta Lendária aparece, avisa todo mundo que ativou as notificações
 events.setOnStart(until => {

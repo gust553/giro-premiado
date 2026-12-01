@@ -1,8 +1,8 @@
 // Service worker do Giro Premiado: permite instalar como app, funciona sem internet (tela básica)
-// e recebe as notificações. Sempre busca a versão nova na rede primeiro (nunca prende o site numa versão antiga).
-const CACHE = 'giro-v4';
-const SHELL = ['/', '/style.css', '/app.js', '/wheel.js', '/music.js', '/announce.js', '/favicon.svg', '/icons/icon-192.png',
-  '/fonts/sora-latin-wght-normal.woff2', '/fonts/inter-latin-wght-normal.woff2'];
+// e recebe as notificações. A página sempre vem da rede primeiro (nunca prende o site numa versão antiga);
+// CSS/JS com impressão digital (?v=...) nunca mudam, então saem direto do aparelho (abre na hora).
+const CACHE = 'giro-v5';
+const SHELL = ['/', '/icons/icon-192.png', '/fonts/sora-latin-wght-normal.woff2', '/fonts/inter-latin-wght-normal.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));
@@ -16,11 +16,23 @@ self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   // API, mídia, admin e outros sites: sempre direto na rede
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/') || url.pathname.startsWith('/admin')) return;
+  const save = res => {
+    if (res.ok && res.type === 'basic') {
+      const copy = res.clone();
+      caches.open(CACHE).then(async c => {
+        // guarda só a versão atual de cada arquivo (apaga as antigas do mesmo arquivo)
+        if (url.search) for (const k of await c.keys()) { const u = new URL(k.url); if (u.pathname === url.pathname && u.search !== url.search) c.delete(k); }
+        c.put(req, copy);
+      });
+    }
+    return res;
+  };
+  if (url.searchParams.has('v')) {   // arquivo versionado: do aparelho primeiro
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(save)));
+    return;
+  }
   e.respondWith(
-    fetch(req).then(res => {
-      if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-      return res;
-    }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('/') : Response.error())))
+    fetch(req).then(save).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('/') : Response.error())))
   );
 });
 

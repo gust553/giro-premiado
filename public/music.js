@@ -69,7 +69,7 @@ const Music = (() => {
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 3; comp.attack.value = .004; comp.release.value = .18;
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .05;
     master.connect(comp).connect(lim).connect(dest);
-    const rev = ctx.createConvolver(), len = Math.floor(ctx.sampleRate * 2.2), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    const rev = ctx.createConvolver(), len = Math.floor(ctx.sampleRate * 1.4), ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
     rev.buffer = ir; const revOut = ctx.createGain(); revOut.gain.value = .15; rev.connect(revOut).connect(master);
     const delay = ctx.createDelay(1), fb = ctx.createGain(), dOut = ctx.createGain(); delay.delayTime.value = S * 2; fb.gain.value = .3; dOut.gain.value = .12;
@@ -127,9 +127,13 @@ const Music = (() => {
   function refresh() { if (audible()) { if (!st.playing) start(); else apply(); } else stop(); }
 
   // começa no primeiro toque/tecla (regra dos navegadores)
-  const first = () => { if (st.on) start(); };
-  ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, first, { passive: true }));
-  document.addEventListener('visibilitychange', () => { st.hidden = document.visibilityState === 'hidden'; refresh(); });
+  // (no celular o som só é liberado quando o dedo solta a tela: Sfx.unlockOnGesture cuida disso e chama refresh)
+  Sfx.unlockOnGesture();
+  document.addEventListener('visibilitychange', () => {
+    st.hidden = document.visibilityState === 'hidden';
+    if (!st.hidden && Sfx.ctx && Sfx.ctx.state !== 'running') Sfx.ctx.resume().catch(() => {});   // volta de outro app
+    refresh();
+  });
 
   return {
     scheduleBar, makeMix, BAR, BARS, BASE,

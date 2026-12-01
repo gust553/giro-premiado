@@ -17,16 +17,39 @@ class Wheel {
     this.variant = 'normal';                       // normal | legendary (aro de platina e violeta)
     this.bulbColors = null;                        // cores das lâmpadas do tema (null = dourado)
     // redesenha os textos quando a fonte própria terminar de carregar
-    if (document.fonts?.load) document.fonts.load('700 40px Sora').then(() => { this.faces = null; }).catch(() => {});
-    requestAnimationFrame(this.loop.bind(this));
+    if (document.fonts?.load) document.fonts.load('700 40px Sora').then(() => { this.faces = null; this.dirty = true; }).catch(() => {});
+    // desempenho: resolução do tamanho real na tela (não 1100 px fixos) e só desenha quando está visível
+    this.maxSize = canvas.width; this.visible = true; this.last = 0; this.dirty = true; this.raf = 0;
+    // camada das fatias: desenhada uma vez e girada pela placa de vídeo (CSS), sem redesenhar a cada quadro.
+    // O <canvas> original fica por cima só com o aro, o reflexo e as lâmpadas (redesenhado só quando as lâmpadas piscam).
+    this.facesCv = document.createElement('canvas'); this.facesCv.setAttribute('aria-hidden', 'true');
+    this.facesCv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;box-shadow:none;border-radius:0;pointer-events:none;will-change:transform';
+    // moldura que corta os cantos do quadrado girado (senão eles alargam a página no celular)
+    const frame = document.createElement('div'); frame.className = 'wheel-faces';
+    frame.style.cssText = 'position:absolute;inset:0;overflow:hidden;z-index:1;pointer-events:none';
+    frame.appendChild(this.facesCv); canvas.parentNode.insertBefore(frame, canvas);
+    this.fctx = this.facesCv.getContext('2d'); this.shownAngle = null; this.overlayKey = '';
+    this.loopFn = this.loop.bind(this);
+    if (window.ResizeObserver) new ResizeObserver(() => this.fit()).observe(canvas);
+    if (window.IntersectionObserver) new IntersectionObserver(es => {
+      this.visible = es[es.length - 1].isIntersecting; if (this.visible) this.wake();
+    }).observe(canvas);
+    this.fit(); this.wake();
   }
 
-  setVariant(v) { if (v !== this.variant) { this.variant = v; this.rim = null; } }
-  setBulbColors(list) { this.bulbColors = list && list.length ? list : null; }
+  fit() {
+    const css = this.canvas.clientWidth; if (!css) return;
+    const px = Math.max(240, Math.min(this.maxSize, Math.round(css * Math.min(2, devicePixelRatio || 1))));
+    if (px !== this.canvas.width) { this.canvas.width = this.canvas.height = px; this.rim = this.faces = this.bulbSprites = this.sheen = null; this.dirty = true; }
+  }
+  wake() { if (!this.raf) this.raf = requestAnimationFrame(this.loopFn); }
+
+  setVariant(v) { if (v !== this.variant) { this.variant = v; this.rim = null; this.dirty = true; } }
+  setBulbColors(list) { this.bulbColors = list && list.length ? list : null; this.dirty = true; }
 
   setPrizes(prizes) {
     const key = JSON.stringify(prizes.map(p => [p.id, p.name, p.color]));
-    if (key !== this.key) { this.key = key; this.prizes = prizes; this.faces = null; }
+    if (key !== this.key) { this.key = key; this.prizes = prizes; this.faces = null; this.dirty = true; }
   }
 
   segmentAtPointer() {
@@ -36,6 +59,9 @@ class Wheel {
   }
 
   loop(now) {
+    this.raf = 0;
+    if (!this.visible && !this.anim) { this.last = 0; return; }   // fora da tela: para (o observador acorda de novo)
+    const dt = this.last ? Math.min(100, now - this.last) : 16; this.last = now;
     if (this.anim) {
       const a = this.anim;
       const t = Math.min(1, (now - a.t0) / a.duration);
@@ -43,12 +69,12 @@ class Wheel {
       if (a.onProgress) a.onProgress(t);
       if (t >= 1) { this.anim = null; this.spinning = false; this.angle = mod(this.angle, TAU); a.resolve(); }
     } else if (this.mode === 'idle') {
-      this.angle += 0.0018; // giro lento para chamar atenção
+      this.angle += 0.000108 * dt; // giro lento para chamar atenção (mesma velocidade em qualquer tela)
     }
     const seg = this.segmentAtPointer();
     if (seg !== this.lastSeg) { if (this.spinning) this.onTick(); this.lastSeg = seg; }
     if (!Wheel.paused) this.draw(now);   // não desenha enquanto uma tela cheia (BIG WIN) cobre a roleta
-    requestAnimationFrame(this.loop.bind(this));
+    this.raf = requestAnimationFrame(this.loopFn);
   }
 
   geometry() {
@@ -146,49 +172,70 @@ class Wheel {
   }
 
   draw(now) {
-    const { ctx } = this;
     const { size, c, k, rimOuter, rimInner, r } = this.geometry();
-    ctx.clearRect(0, 0, size, size);
+    // 1) fatias: redesenha só quando mudam (prêmios, tamanho, fonte); o giro é só uma rotação CSS
+    if (this.dirty || !this.faces || this.facesCv.width !== size) {
+      if (this.facesCv.width !== size) this.facesCv.width = this.facesCv.height = size;
+      const f = this.fctx; f.clearRect(0, 0, size, size);
+      if (this.prizes.length) { if (!this.faces) this.faces = this.buildFaces(); f.drawImage(this.faces, 0, 0); }
+      else {
+        this.faces = this.faces || true;
+        circle(f, c, r, '#15151f');
+        f.fillStyle = '#9a9ab0'; f.font = `600 ${36 * k}px Sora, Inter, sans-serif`; f.textAlign = 'center'; f.textBaseline = 'middle';
+        f.fillText('Prêmios em breve', c, c + 170 * k);
+      }
+    }
+    if (this.angle !== this.shownAngle) { this.shownAngle = this.angle; this.facesCv.style.transform = `rotate(${this.angle}rad)`; }
 
+    // 2) aro + reflexo + lâmpadas: só quando o estado das lâmpadas muda
+    const phase = this.mode === 'spinning' ? Math.floor(now / 55) : this.mode === 'win' ? Math.floor(now / 160) : this.mode === 'lose' ? 0 : Math.floor(now / 420);
+    const key = `${this.mode}|${phase}|${size}|${this.variant}`;
+    if (!this.dirty && key === this.overlayKey) return;
+    this.overlayKey = key; this.dirty = false;
+    const { ctx } = this;
+    ctx.clearRect(0, 0, size, size);
     if (!this.rim) this.rim = this.buildRim();
     ctx.drawImage(this.rim, 0, 0);
 
-    if (this.prizes.length) {
-      if (!this.faces) this.faces = this.buildFaces();
-      ctx.save(); ctx.translate(c, c); ctx.rotate(this.angle); ctx.drawImage(this.faces, -c, -c); ctx.restore();
-    } else {
-      circle(ctx, c, r, '#15151f');
-      ctx.fillStyle = '#9a9ab0'; ctx.font = `600 ${36 * k}px Sora, Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('Prêmios em breve', c, c + 170 * k);
-    }
-
     // reflexo de vidro (parado, por cima das fatias)
-    const sheen = ctx.createLinearGradient(c - r, c - r, c + r * .2, c + r * .2);
-    sheen.addColorStop(0, 'rgba(255,255,255,.13)'); sheen.addColorStop(.5, 'rgba(255,255,255,.03)'); sheen.addColorStop(1, 'rgba(255,255,255,0)');
-    circle(ctx, c, r, sheen);
+    if (!this.sheen) { this.sheen = ctx.createLinearGradient(c - r, c - r, c + r * .2, c + r * .2);
+      this.sheen.addColorStop(0, 'rgba(255,255,255,.13)'); this.sheen.addColorStop(.5, 'rgba(255,255,255,.03)'); this.sheen.addColorStop(1, 'rgba(255,255,255,0)'); }
+    circle(ctx, c, r, this.sheen);
 
     // lâmpadas
     const bulbs = 28, br = (rimOuter + rimInner) / 2;
     for (let i = 0; i < bulbs; i++) {
       const a = (i / bulbs) * TAU - Math.PI / 2;
       let on;
-      if (this.mode === 'spinning') on = (i + Math.floor(now / 55)) % 4 === 0;
-      else if (this.mode === 'win') on = Math.floor(now / 160) % 2 === i % 2;
+      if (this.mode === 'spinning') on = (i + phase) % 4 === 0;
+      else if (this.mode === 'win') on = phase % 2 === i % 2;
       else if (this.mode === 'lose') on = i % 7 === 0;
-      else on = (i + Math.floor(now / 420)) % 3 !== 0;
+      else on = (i + phase) % 3 !== 0;
       const x = c + Math.cos(a) * br, y = c + Math.sin(a) * br;
       // cor da lâmpada: tema sazonal, Lendária (violeta) ou dourado
       const hue = this.variant === 'legendary' ? (i % 2 ? '#c4b5fd' : '#ffffff') : this.bulbColors ? this.bulbColors[i % this.bulbColors.length] : '#ffe08a';
-      if (on) {
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, 28 * k);
-        glow.addColorStop(0, 'rgba(255,255,255,.95)'); glow.addColorStop(.35, hexA(hue, .5)); glow.addColorStop(1, hexA(hue, 0));
-        circle(ctx, x, 28 * k, glow, null, 0, y);
-      }
-      const body = ctx.createRadialGradient(x - 2.5 * k, y - 2.5 * k, 0, x, y, 9 * k);
-      if (on) { body.addColorStop(0, '#ffffff'); body.addColorStop(1, hue); }
-      else { body.addColorStop(0, '#6a5220'); body.addColorStop(1, '#2a1d08'); }
-      circle(ctx, x, 8.5 * k, body, null, 0, y);
+      const spr = this.bulbSprite(on ? hue : 'off', k), h = spr.width / 2;
+      ctx.drawImage(spr, x - h, y - h);
     }
+  }
+
+  // lâmpada pré-desenhada (acesa com brilho, ou apagada): desenhar 28 imagens prontas é muito mais leve que 56 gradientes por quadro
+  bulbSprite(hue, k) {
+    if (!this.bulbSprites || this.bulbSprites.k !== k) this.bulbSprites = { k };
+    let spr = this.bulbSprites[hue];
+    if (spr) return spr;
+    const R = Math.ceil(28 * k) + 1, cv = document.createElement('canvas'); cv.width = cv.height = R * 2;
+    const g = cv.getContext('2d'), x = R, y = R;
+    if (hue !== 'off') {
+      const glow = g.createRadialGradient(x, y, 0, x, y, 28 * k);
+      glow.addColorStop(0, 'rgba(255,255,255,.95)'); glow.addColorStop(.35, hexA(hue, .5)); glow.addColorStop(1, hexA(hue, 0));
+      circle(g, x, 28 * k, glow, null, 0, y);
+    }
+    const body = g.createRadialGradient(x - 2.5 * k, y - 2.5 * k, 0, x, y, 9 * k);
+    if (hue !== 'off') { body.addColorStop(0, '#ffffff'); body.addColorStop(1, hue); }
+    else { body.addColorStop(0, '#6a5220'); body.addColorStop(1, '#2a1d08'); }
+    circle(g, x, 8.5 * k, body, null, 0, y);
+    return (this.bulbSprites[hue] = cv);
   }
 
   // gira até o prêmio `index` ficar sob o ponteiro (topo)
@@ -201,7 +248,7 @@ class Wheel {
       let to = from - mod(from, TAU) + TAU * 8 + target;
       if (to - from < TAU * 7) to += TAU;
       this.mode = 'spinning'; this.spinning = true;
-      this.anim = { from, to, t0: performance.now(), duration, resolve, onProgress };
+      this.anim = { from, to, t0: performance.now(), duration, resolve, onProgress }; this.wake();
     });
   }
 }
@@ -272,7 +319,13 @@ const Sfx = {
         this.comp = comp; this.out.connect(comp).connect(this.ctx.destination);
       } catch {}
     }
-    this.ctx?.resume?.();
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume?.().catch?.(() => {});
+  },
+  // Celulares só liberam o som quando o dedo SOLTA a tela (touchend/click), não ao encostar.
+  // Fica escutando sempre: o iPhone também suspende o áudio depois de ligações ou de trocar de app.
+  unlockOnGesture() {
+    const go = () => { if (!this.ctx || this.ctx.state !== 'running') { this.init(); if (typeof Music !== 'undefined') Music.refresh(); } };
+    ['touchend', 'click', 'keydown', 'pointerup'].forEach(e => addEventListener(e, go, { capture: true, passive: true }));
   },
   tone(freq, dur, type = 'sine', vol = 0.15, when = 0, glideTo = 0) {
     if (this.muted || !this.ctx) return;

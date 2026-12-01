@@ -28,7 +28,13 @@ const Season = {
     cancelAnimationFrame(this.raf); this.parts = [];
     if (!this.current || matchMedia('(prefers-reduced-motion: reduce)').matches) { this.canvas?.remove(); this.canvas = null; return; }
     if (!this.canvas) { this.canvas = document.createElement('canvas'); this.canvas.className = 'season-fx'; document.body.appendChild(this.canvas); }
-    const cv = this.canvas, ctx = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
+    // desempenho: partículas não precisam de alta resolução (dpr 1), 30 quadros por segundo e imagens prontas no lugar de sombras
+    const cv = this.canvas, ctx = cv.getContext('2d'), dpr = 1, small = innerWidth < 760;
+    const sprites = {};
+    const sprite = (key, r, color, glow) => sprites[key] || (sprites[key] = (() => {
+      const R = Math.ceil(r + glow) + 1, c = document.createElement('canvas'); c.width = c.height = R * 2; const g = c.getContext('2d');
+      g.fillStyle = color; g.shadowColor = color === '#fff' ? 'rgba(255,255,255,.9)' : color; g.shadowBlur = glow;
+      g.beginPath(); g.arc(R, R, r, 0, 6.283); g.fill(); return c; })());
     const resize = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
     if (this.onResize) removeEventListener('resize', this.onResize);
     this.onResize = resize; resize(); addEventListener('resize', resize);
@@ -39,11 +45,15 @@ const Season = {
       if (theme === 'halloween') return { x: -60, y: rnd(H() * .1, H() * .65), s: rnd(1.6, 2.8) * dpr, vx: rnd(1.4, 2.6) * dpr, flap: rnd(0, 6), bat: true };
       return null;
     };
-    const max = theme === 'natal' ? 140 : theme === 'carnaval' ? 120 : theme === 'halloween' ? 9 : 0;
+    const max = Math.round((theme === 'natal' ? 140 : theme === 'carnaval' ? 120 : theme === 'halloween' ? 9 : 0) * (small && theme !== 'halloween' ? .55 : 1));
     // começa já com o céu cheio (neve e confete espalhados pela tela)
     if (theme === 'natal' || theme === 'carnaval') for (let i = 0; i < max * .7; i++) { const q = spawn(); q.y = rnd(0, H()); this.parts.push(q); }
     if (theme === 'halloween') for (let i = 0; i < 4; i++) { const q = spawn(); q.x = rnd(0, W() * .8); this.parts.push(q); }
+    let last = 0;
     const frame = now => {
+      this.raf = requestAnimationFrame(frame);
+      if (now - last < 31 || (typeof Wheel !== 'undefined' && Wheel.paused)) return;   // ~30 quadros por segundo; para durante o BIG WIN
+      const k = last ? Math.min(3, (now - last) / 16.7) : 1; last = now;   // mesmo ritmo de movimento que antes
       ctx.clearRect(0, 0, W(), H());
       if (this.parts.length < max && Math.random() < (theme === 'halloween' ? .025 : .5)) { const p = spawn(); if (p) this.parts.push(p); }
       // fogos de Ano Novo a cada ~1,6 s
@@ -54,13 +64,13 @@ const Season = {
       }
       this.parts = this.parts.filter(p => {
         if (p.spark) {
-          p.x += p.vx; p.y += p.vy; p.vy += .03 * dpr; p.vx *= .985; p.life -= .012;
-          ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c; ctx.shadowColor = p.c; ctx.shadowBlur = 8 * dpr;
-          ctx.beginPath(); ctx.arc(p.x, p.y, 2.4 * dpr, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+          p.x += p.vx * k; p.y += p.vy * k; p.vy += .03 * dpr * k; p.vx *= Math.pow(.985, k); p.life -= .012 * k;
+          const sp = sprite('s' + p.c, 2.4, p.c, 8);
+          ctx.globalAlpha = Math.max(0, p.life); ctx.drawImage(sp, p.x - sp.width / 2, p.y - sp.height / 2);
           return p.life > 0;
         }
         if (p.bat) {
-          p.x += p.vx; p.flap += .28; p.y += Math.sin(p.flap * .45) * .7;
+          p.x += p.vx * k; p.flap += .28 * k; p.y += Math.sin(p.flap * .45) * .7 * k;
           const f = Math.sin(p.flap);                       // batida das asas
           ctx.save(); ctx.translate(p.x, p.y); ctx.scale(p.s, p.s);
           ctx.globalAlpha = .95; ctx.fillStyle = '#1c0a30'; ctx.shadowColor = 'rgba(251,146,60,.9)'; ctx.shadowBlur = 10;
@@ -82,14 +92,13 @@ const Season = {
           ctx.restore();
           return p.x < W() + 80;
         }
-        p.y += p.vy; p.x += p.vx;
-        if (theme === 'natal') { p.sway += .02; p.x += Math.sin(p.sway) * .3 * dpr; ctx.globalAlpha = .9; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(255,255,255,.9)'; ctx.shadowBlur = p.r * 2;
-          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0; }
-        else { p.rot += p.vr; ctx.globalAlpha = .75; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); }
+        p.y += p.vy * k; p.x += p.vx * k;
+        if (theme === 'natal') { p.sway += .02 * k; p.x += Math.sin(p.sway) * .3 * dpr * k; ctx.globalAlpha = .9;
+          const sp = sprite('n' + Math.round(p.r * 2), Math.round(p.r * 2) / 2, '#fff', Math.round(p.r * 2)); ctx.drawImage(sp, p.x - sp.width / 2, p.y - sp.height / 2); }
+        else { p.rot += p.vr * k; ctx.globalAlpha = .75; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); }
         return p.y < H() + 20;
       });
       ctx.globalAlpha = 1;
-      this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
   },
