@@ -892,3 +892,6 @@ body[data-season="halloween"]::before { content: ''; position: fixed; top: 90px;
 }
 /* brilhos decorativos nunca alargam a página (corta na borda da tela, onde já são quase transparentes) */
 html, body { overflow-x: clip; }
+/* botão discreto em forma de link (ex.: cancelar pedido) */
+.link-btn { display: block; margin: 10px auto 0; padding: 8px 12px; border: 0; background: none; color: var(--muted); font: 500 13px/1.2 var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-btn:hover { color: var(--text); }

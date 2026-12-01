@@ -804,7 +804,7 @@ $('#legendForm').onsubmit = async e => {
 };
 $('#legendStart').onclick = async () => {
   try {
-    await api('/api/admin/legend/start', { method: 'POST', body: { minutes: Number($('#legendMinutes').value) || undefined } });
+    await api('/api/admin/legend/start', { method: 'POST', body: { minutes: $('#legendMinutes').value.trim() === '' ? undefined : Number($('#legendMinutes').value) } });   // vazio = duração padrão
     $('#legendMsg').className = 'msg ok'; $('#legendMsg').textContent = '  A Roleta Lendária está no ar!'; loadEvents();
   } catch (err) { $('#legendMsg').className = 'msg err'; $('#legendMsg').textContent = '  ' + err.message; }
 };

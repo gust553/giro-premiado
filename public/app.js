@@ -423,6 +423,7 @@ function showOrder(o) {
     ? 'Depois de pagar, toque em <b>Já paguei</b>. Seus coins são liberados assim que o pagamento for conferido.'
     : 'Pronto! Os coins caem sozinhos em alguns segundos, pode deixar esta tela aberta.';
   $('#payClaim').classList.toggle('hidden', !(manual && o.status === 'pending'));
+  $('#payCancel').classList.toggle('hidden', o.status !== 'pending');   // só antes de avisar que pagou
   const msg = { pending: manual ? '' : '<span class="spinner"></span> Aguardando pagamento...',
     claimed: '<span class="spinner"></span> Recebemos seu aviso! Estamos conferindo o pagamento.',
     expired: 'Este Pix expirou. Volte e gere um novo.', rejected: 'Pagamento não confirmado. Se você pagou, fale com o suporte.', canceled: 'Pedido cancelado.' };
@@ -512,6 +513,11 @@ $('#payClaim').onclick = async () => {
   showOrder({ ...currentOrder, status: 'claimed' });
 };
 $('#payBack').onclick = () => { clearInterval(pollTimer); openShop(); };
+$('#payCancel').onclick = async () => {
+  if (!confirm('Cancelar este pedido? Se você já pagou, não cancele: toque em "Já paguei".')) return;
+  try { await api(`/api/shop/orders/${currentOrder.code}/cancel`, { method: 'POST' }); clearInterval(pollTimer); toast('Pedido cancelado.', 'info'); openShop(); }
+  catch (err) { toast(err.message); }
+};
 function closeShop() { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); load(); }
 $('#shopClose').onclick = closeShop;
 $('#doneSpin').onclick = async () => { clearInterval(pollTimer); $('#shopModal').classList.add('hidden'); await load(); spin(); };

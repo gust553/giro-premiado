@@ -68,7 +68,10 @@ app.use(af.deviceMiddleware(JWT_SECRET));
 app.use('/api', (req, res, next) => {
   // envio de arquivo do admin: só com o cabeçalho próprio (outro site não consegue enviar esse cabeçalho)
   if (req.method === 'POST' && req.path === '/admin/media' && req.get('X-Upload') === '1') return next();
-  if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'Requisição inválida.' });
+  // (confere o cabeçalho e não o corpo: pedidos sem corpo, como "sair" ou "abrir caixa", também precisam passar.
+  //  Um site de terceiros não consegue mandar este cabeçalho sem a permissão do navegador.)
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !/^application\/json\s*(;|$)/i.test(req.get('content-type') || ''))
+    return res.status(415).json({ error: 'Requisição inválida.' });
   next();
 });
 // ---------- arquivos do site com cache inteligente ----------
