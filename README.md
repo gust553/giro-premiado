@@ -1,0 +1,94 @@
+# Giro Premiado
+
+Site de roleta onde cada giro consome 1 token. Somente o admin dá tokens, cadastra prêmios, define estoque e probabilidades.
+
+## Rodar
+
+Requer **Node.js 22.5+** (usa o SQLite embutido do Node, sem instalar banco de dados).
+
+```bash
+npm install
+cp .env.example .env   # edite JWT_SECRET, ADMIN_USER e ADMIN_PASSWORD (12+ caracteres)
+npm start
+```
+
+- Site: http://localhost:3000
+- Painel admin: http://localhost:3000/admin
+
+Os dados ficam no arquivo `giro.db` (ou `roleta.db`, se você já usava a versão anterior). Faça backup dele.
+
+## Fluxo
+
+1. O usuário se cadastra com nome, e-mail, telefone e senha. O **ID da plataforma** é opcional: ligue ou desligue na aba **⚙️ Cadastro** do admin (quando ligado, é obrigatório e único por conta).
+2. No admin, aba **Usuários & Tokens**, você confere a conta e clica **Aprovar conta**. Só contas aprovadas podem receber tokens.
+3. Você adiciona (ou remove) tokens. A tela do usuário atualiza sozinha a cada 15 s.
+4. O usuário gira: perde 1 token. Sem tokens, o botão fica bloqueado.
+5. Em **Giros & Entregas** você vê quem ganhou o quê, com contato, e marca como entregue.
+
+## Prêmios e probabilidades
+
+- **Quantidade**: estoque do prêmio; cada vez que sai, diminui 1. Deixe vazio para ilimitado.
+- **Probabilidade (%)**: chance do prêmio sair. O ideal é a soma dar 100%.
+- Prêmio **esgotado**, **inativo** ou com **0%** sai da roleta e as chances dos outros são redistribuídas proporcionalmente (coluna "chance real").
+- Marque **"É não ganhou nada"** para criar fatias como "Não foi dessa vez" (não entram na lista de entregas).
+
+O sorteio é feito **no servidor** com gerador aleatório criptográfico. A animação só mostra o resultado, então o usuário não consegue manipular o prêmio pelo navegador.
+
+## Resgate do prêmio (WhatsApp ou Telegram)
+
+No admin, aba **Resgate do prêmio**, escolha o canal e informe o link:
+
+- **WhatsApp**: `https://wa.me/5511999999999` ou só o número com DDI + DDD. O botão abre a conversa com a mensagem já escrita (prêmio, código do resgate, nome e, se houver, ID da plataforma do jogador).
+- **Telegram**: `https://t.me/seuusuario` ou `@seuusuario`. Como o Telegram não aceita mensagem pronta pelo link, ao clicar a mensagem é copiada e o jogador só cola no chat.
+- **Nenhum**: o jogador vê só a comemoração e o aviso de que você vai entrar em contato.
+
+Quando alguém ganha, aparece confete, som de vitória e o botão de resgate. O botão também fica no histórico do jogador até você marcar o prêmio como entregue. O **código do resgate** (#número) é o mesmo que aparece na aba **Giros & Entregas**, para você conferir.
+
+## Afiliados (convites)
+
+Cada jogador tem um link de convite (`/?ref=CODIGO`) com botão de copiar e de enviar pelo WhatsApp. Na aba **🤝 Afiliados** do admin você escolhe um modo:
+
+- **Desativado**: o programa some do site.
+- **🎁 Barra de presentes**: cada convidado aprovado enche 1 casa da barra (1 a 10). Você define quantos giros vale o presente de cada casa (0 = sem presente). Ao completar a 10ª casa, a barra recomeça do zero.
+- **📈 Porcentagem por níveis**: quando você dá tokens a alguém, quem convidou essa pessoa (nível 1) ganha a % que você definiu, quem convidou esse (nível 2) também, e assim até o nível 6. Frações vão acumulando até virar 1 giro inteiro. Tokens ganhos por convite não geram novas comissões.
+
+**Regras contra fraude nos convites**
+- O convite só conta depois que você **aprova a conta** do convidado.
+- Convidado no **mesmo aparelho** de quem convidou vai para **análise** (aba Afiliados → Aprovar/Recusar). Opcionalmente, mesma **rede (IP)** também.
+- No modo %, a corrente para no primeiro convite que não foi aprovado, e contas bloqueadas ou não verificadas não recebem.
+- O link de convite de uma conta bloqueada deixa de funcionar.
+
+## Segurança do painel admin (Google Authenticator)
+
+O login do admin tem 2 etapas: usuário/senha **e** o código de 6 dígitos do Google Authenticator (ou Authy, Microsoft Authenticator).
+
+1. No **primeiro acesso** a `/admin`, depois da senha, aparece um QR Code. Leia com o app e digite o código para ativar.
+2. Daí em diante, todo login pede o código do app. Cada código só vale uma vez.
+3. **Sair de todos os aparelhos** (botão no topo do painel) derruba o admin em qualquer computador ou celular.
+4. **Perdeu o celular?** No servidor, rode `npm run reset-2fa` e faça login de novo para cadastrar outro aparelho.
+
+A senha do admin precisa ter 12+ caracteres e o `JWT_SECRET` 32+. Em produção o servidor não inicia com senha fraca.
+
+## Antifraude
+
+| Proteção | Como funciona |
+|---|---|
+| Contas por aparelho | Máx. 2 contas por celular/computador (cookie de aparelho assinado). |
+| Cadastros por rede | Máx. 5 cadastros por IP a cada 24 h. |
+| Dados únicos | E-mail, telefone e ID da plataforma não se repetem (ID sem diferenciar maiúsculas). |
+| E-mail temporário | Domínios descartáveis (yopmail, mailinator etc.) são recusados. |
+| Robôs | Campo armadilha invisível + tempo mínimo de preenchimento do cadastro. |
+| Força bruta | Conta travada 15 min após 5 senhas erradas; limite de tentativas por IP em login, cadastro, giro e admin. |
+| Giro | Intervalo mínimo de 5 s; desconto do token é atômico (não dá para girar 2× com 1 token). |
+| Tokens | Só para contas aprovadas; o painel avisa e pede confirmação se a conta divide aparelho/rede com outras. |
+| Resgate | Código aleatório e único por prêmio (ex.: `K7QM-4XPA`). Busque o código na aba **Giros & Entregas** antes de entregar. |
+| Site | Cabeçalhos de segurança (CSP, anti-iframe), proteção CSRF e cookies `httpOnly`. |
+
+A aba **🛡️ Antifraude** mostra contas ligadas (mesmo aparelho ou mesma rede), com botão para bloquear, e o histórico de eventos (cadastros barrados, senhas erradas, tentativas no admin).
+
+Todos os limites podem ser ajustados no `.env` (veja `.env.example`). Se o site ficar atrás de proxy ou CDN (Cloudflare, Nginx, Railway, Render), defina `TRUST_PROXY=1`, senão todos os jogadores aparecem com o mesmo IP.
+
+## Produção
+
+- Use `NODE_ENV=production` e HTTPS (os cookies de login passam a ser `secure`).
+- Rode atrás de um proxy (Nginx, Caddy) ou numa plataforma como Railway/Render com disco persistente para o arquivo do banco (`giro.db`).

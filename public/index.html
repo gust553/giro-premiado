@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giro Premiado</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="play">
+<div class="bg-glow"></div>
+<div class="stars" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand">🎡 Giro <span>Premiado</span></div>
+  <div class="row">
+    <button class="icon-btn" id="muteBtn" title="Som">🔊</button>
+    <div id="userBar" class="row hidden">
+      <div class="token-chip" title="Seus tokens"><span class="coin">🪙</span><b id="tokenChip">0</b></div>
+      <button class="btn ghost sm" id="logoutBtn">Sair</button>
+    </div>
+  </div>
+</header>
+
+<div class="ticker hidden" id="ticker"><div class="ticker-track" id="tickerTrack"></div></div>
+
+<!-- Login / cadastro -->
+<section id="authView" class="auth-layout hidden">
+  <div class="auth-hero">
+    <h1 class="shine-title">Gire e <span>Ganhe!</span></h1>
+    <p>Cadastre-se, receba tokens participando das brincadeiras e concorra a prêmios de verdade.</p>
+    <div class="mini-wheel"><canvas id="miniWheel" width="600" height="600"></canvas></div>
+  </div>
+  <div class="card auth">
+    <div class="tabs">
+      <button data-tab="login" class="active">Entrar</button>
+      <button data-tab="register">Cadastrar</button>
+    </div>
+    <form id="loginForm">
+      <label>E-mail</label><input name="email" type="email" required autocomplete="email">
+      <label>Senha</label><input name="password" type="password" required autocomplete="current-password">
+      <button class="btn primary block">Entrar e girar</button>
+    </form>
+    <form id="registerForm" class="hidden">
+    <div id="refBanner" class="ref-banner hidden">🤝 Você foi convidado por <b id="refName"></b>!</div>
+      <label>Nome</label><input name="name" required maxlength="80" autocomplete="name">
+      <label>E-mail</label><input name="email" type="email" required autocomplete="email">
+      <label>Telefone (com DDD)</label><input name="phone" type="tel" required placeholder="(11) 99999-9999" autocomplete="tel">
+      <div id="pidField" class="hidden"><label>ID da plataforma</label><input name="platform_id" maxlength="64"></div>
+      <label>Senha</label><input name="password" type="password" required minlength="8" autocomplete="new-password">
+      <div class="hint">Mínimo de 8 caracteres.</div>
+      <!-- armadilha para robôs: invisível para pessoas -->
+      <div class="hp" aria-hidden="true"><label>Site</label><input name="website" tabindex="-1" autocomplete="off"></div>
+      <input type="hidden" name="ts">
+      <button class="btn primary block">Criar conta</button>
+    </form>
+    <div id="authMsg" class="msg"></div>
+  </div>
+</section>
+
+<!-- Jogo -->
+<main id="gameView" class="wrap game hidden">
+  <div class="stage">
+    <h1 class="shine-title small">Gire e <span>Ganhe!</span></h1>
+    <div class="wheel-wrap" id="wheelWrap">
+      <div class="wheel-halo"></div>
+      <div class="pointer" id="pointer"></div>
+      <canvas id="wheel" width="1000" height="1000"></canvas>
+      <button class="hub" id="hubBtn" aria-label="Girar">GIRAR</button>
+    </div>
+    <button class="btn primary spin-btn" id="spinBtn"><span>🎰 GIRAR AGORA</span><small id="spinSub">usa 1 token</small></button>
+    <div id="spinMsg" class="spin-msg"></div>
+  </div>
+
+  <aside class="side-col">
+    <div class="card side token-card">
+      <div class="hint">Seus giros disponíveis</div>
+      <div class="token-big"><span class="coin">🪙</span><b id="tokenCount">0</b></div>
+      <div class="hint" id="tokenHint"></div>
+    </div>
+    <div class="card side aff-card hidden" id="affCard">
+      <h3>🤝 Convide e ganhe</h3>
+      <p class="hint aff-lead" id="affLead"></p>
+      <div class="aff-link">
+        <input id="affLink" readonly>
+        <button class="btn sm primary" id="affCopy">Copiar</button>
+      </div>
+      <a class="btn sm whatsapp block-sm" id="affShare" target="_blank" rel="noopener">💬 Enviar convite no WhatsApp</a>
+
+      <div id="affBar" class="hidden">
+        <div class="bar-head"><span><b id="barCount">0</b>/10 convites</span><span class="hint" id="barCycles"></span></div>
+        <div class="gift-bar" id="giftBar"></div>
+        <div class="hint" id="barNext"></div>
+      </div>
+
+      <div id="affLevels" class="hidden">
+        <table class="levels"><thead><tr><th>Nível</th><th>Você ganha</th><th>Pessoas</th></tr></thead><tbody id="levelsBody"></tbody></table>
+        <div class="hint">1º nível = quem você convidou · 2º = quem eles convidaram · e assim por diante.</div>
+      </div>
+
+      <div class="aff-earned" id="affEarned"></div>
+      <details class="aff-invited"><summary>Seus convidados (<span id="invCount">0</span>)</summary><ul class="history" id="invList"></ul></details>
+    </div>
+    <div class="card side hidden" id="verifyBox">
+      <div class="notice">⏳ Sua conta está em análise. Assim que for aprovada, você poderá receber tokens.</div>
+    </div>
+    <div class="card side">
+      <h3>🏆 Prêmios em jogo</h3>
+      <div class="prize-chips" id="prizeChips"></div>
+    </div>
+    <div class="card side">
+      <h3>Seus giros</h3>
+      <ul class="history" id="history"></ul>
+    </div>
+  </aside>
+</main>
+
+<!-- Resultado -->
+<div id="toast" class="toast hidden"></div>
+
+<div id="resultModal" class="modal hidden">
+  <div class="result-card" id="resultCard">
+    <div class="rays"></div>
+    <div class="result-inner">
+      <div class="big" id="resIcon">🎉</div>
+      <div class="res-kicker" id="resKicker">VOCÊ GANHOU</div>
+      <h2 class="res-prize" id="resTitle"></h2>
+      <p class="res-text" id="resText"></p>
+      <div id="resCode" class="res-code hidden"></div>
+      <a id="resCta" class="btn cta block hidden" target="_blank" rel="noopener"></a>
+      <div id="resCtaNote" class="hint hidden"></div>
+      <button class="btn primary block" id="resAgain">Girar de novo</button>
+      <button class="btn ghost block" id="resClose">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<script src="/wheel.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

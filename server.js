@@ -1,0 +1,528 @@
+require('./env');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const path = require('path');
+const QRCode = require('qrcode');
+const { db, tx, getSetting, setSetting } = require('./db');
+const totp = require('./totp');
+const af = require('./antifraud');
+const aff = require('./affiliates');
+
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET;
+const ADMIN_USER = process.env.ADMIN_USER;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const IS_PROD = process.env.NODE_ENV === 'production';
+const SITE_NAME = process.env.SITE_NAME || 'Giro Premiado';
+
+if (!JWT_SECRET || !ADMIN_USER || !ADMIN_PASSWORD) {
+  console.error('Defina JWT_SECRET, ADMIN_USER e ADMIN_PASSWORD no arquivo .env (veja .env.example)');
+  process.exit(1);
+}
+const weak = ADMIN_PASSWORD.length < 12 || /^(admin|senha|password|123)/i.test(ADMIN_PASSWORD) || JWT_SECRET.length < 32;
+if (weak) {
+  const msg = 'ADMIN_PASSWORD precisa ter 12+ caracteres (sem começar com admin/senha/123) e JWT_SECRET 32+ caracteres.';
+  if (IS_PROD) { console.error('ERRO: ' + msg); process.exit(1); }
+  console.warn('⚠️  AVISO: ' + msg + ' Em produção o servidor não inicia assim.');
+}
+
+const app = express();
+app.disable('x-powered-by');
+// Atrás de proxy (Nginx, Cloudflare, Railway, Render...) defina TRUST_PROXY=1 para pegar o IP real
+const tp = process.env.TRUST_PROXY;
+if (tp) app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp);
+
+// cabeçalhos de segurança
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+      "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  });
+  if (IS_PROD) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+app.use(express.json({ limit: '20kb' }));
+app.use(cookieParser());
+app.use(af.deviceMiddleware(JWT_SECRET));
+
+// Proteção CSRF: toda escrita na API precisa ser JSON (um site de terceiros não consegue enviar isso sem permissão)
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'Requisição inválida.' });
+  next();
+});
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------- helpers ----------
+const baseCookie = { httpOnly: true, sameSite: 'lax', secure: IS_PROD };
+
+function sign(payload, res, name, hours) {
+  res.cookie(name, jwt.sign(payload, JWT_SECRET, { expiresIn: Math.round(hours * 3600) }), { ...baseCookie, maxAge: Math.round(hours * 3600_000) });
+}
+function readToken(req, name) {
+  try { return jwt.verify(req.cookies[name], JWT_SECRET); } catch { return null; }
+}
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+function requireUser(req, res, next) {
+  const p = readToken(req, 'session');
+  if (!p || p.role !== 'user') return res.status(401).json({ error: 'Faça login para continuar.' });
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(p.id);
+  if (!user) return res.status(401).json({ error: 'Conta não encontrada.' });
+  if (user.blocked) { res.clearCookie('session'); return res.status(403).json({ error: 'Sua conta está bloqueada.' }); }
+  req.user = user;
+  next();
+}
+
+const adminSv = () => getSetting('admin_sv', '1');
+function requireAdmin(req, res, next) {
+  const p = readToken(req, 'admin');
+  if (!p || p.role !== 'admin' || p.sv !== adminSv()) return res.status(401).json({ error: 'Acesso restrito.' });
+  next();
+}
+
+// ID da plataforma: pedido no cadastro só quando ativado no admin
+const pidRequired = () => getSetting('require_platform_id', '1') === '1';
+
+function publicUser(u) {
+  return { id: u.id, name: u.name, email: u.email, phone: u.phone, platform_id: u.platform_id,
+           verified: !!u.verified, tokens: u.tokens };
+}
+
+// Prêmios que aparecem na roleta e podem sair: ativos, com estoque e probabilidade > 0
+function wheelPrizes() {
+  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity FROM prizes
+    WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) ORDER BY id`).all();
+}
+
+// ---------- resgate ----------
+function redeemConfig() {
+  const channel = getSetting('redeem_channel', 'none');
+  const link = getSetting('redeem_link', '');
+  return channel !== 'none' && link ? { channel, link } : null;
+}
+const spinCode = s => s.code || `#${s.id}`;
+
+function redeemMessage(user, spin) {
+  return `Olá! Ganhei "${spin.prize_name}" no ${SITE_NAME} 🎉\n` +
+    `Código do resgate: ${spinCode(spin)}\nNome: ${user.name}` + (user.platform_id ? `\nID da plataforma: ${user.platform_id}` : '');
+}
+
+// Monta o link final; no WhatsApp a mensagem já vai preenchida
+function redeemFor(user, spin) {
+  const cfg = redeemConfig();
+  if (!cfg || spin.is_loss) return null;
+  const message = redeemMessage(user, spin);
+  let url = cfg.link;
+  if (cfg.channel === 'whatsapp' && /^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(url)) {
+    // encodeURIComponent (e não URLSearchParams) para espaços virarem %20, que o WhatsApp entende sempre
+    if (!new URL(url).searchParams.get('text')) url += (url.includes('?') ? '&' : '?') + 'text=' + encodeURIComponent(message);
+  }
+  return { channel: cfg.channel, url, message, code: spinCode(spin) };
+}
+
+function normalizeLink(channel, raw) {
+  let v = String(raw || '').trim();
+  if (channel === 'whatsapp') {
+    const digits = v.replace(/\D/g, '');
+    if (!/^https?:/i.test(v) && digits.length >= 10 && digits.length <= 15) v = `https://wa.me/${digits}`;
+    if (!/^https:\/\/(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|(www\.)?whatsapp\.com)\//i.test(v))
+      return { error: 'Link do WhatsApp inválido. Use https://wa.me/5511999999999 ou só o número com DDI e DDD.' };
+  } else if (channel === 'telegram') {
+    if (/^@?[A-Za-z0-9_]{5,32}$/.test(v)) v = `https://t.me/${v.replace('@', '')}`;
+    if (!/^https:\/\/(t\.me|telegram\.me)\//i.test(v))
+      return { error: 'Link do Telegram inválido. Use https://t.me/seuusuario ou @seuusuario.' };
+  }
+  return { link: v };
+}
+
+// ---------- usuário ----------
+app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
+  let { name, email, phone, password, platform_id } = req.body || {};
+  name = String(name || '').trim().replace(/\s+/g, ' ');
+  email = String(email || '').trim().toLowerCase();
+  phone = String(phone || '').replace(/\D/g, '');
+  platform_id = pidRequired() ? String(platform_id || '').trim() : null;
+  password = String(password || '');
+
+  if (name.length < 3 || name.length > 80 || !/^[\p{L}' .-]+$/u.test(name)) return res.status(400).json({ error: 'Informe seu nome completo (só letras).' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return res.status(400).json({ error: 'E-mail inválido.' });
+  if (phone.startsWith('55') && phone.length >= 12) phone = phone.slice(2);
+  if (!/^[1-9]{2}9?\d{8}$/.test(phone)) return res.status(400).json({ error: 'Telefone inválido. Use DDD + número.' });
+  if (password.length < 8) return res.status(400).json({ error: 'A senha precisa ter pelo menos 8 caracteres.' });
+  if (platform_id !== null && !/^[\w.@-]{2,64}$/.test(platform_id)) return res.status(400).json({ error: 'Informe um ID da plataforma válido.' });
+
+  const block = af.checkRegistration(req);
+  if (block) {
+    af.logEvent('register_blocked', { req, detail: `${block.reason} · ${email}${platform_id ? ' · ' + platform_id : ''}` });
+    return res.status(block.reason === 'too_fast' || block.reason === 'honeypot' ? 400 : 403).json({ error: block.msg });
+  }
+
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email))
+    return res.status(409).json({ error: 'Este e-mail já está cadastrado.' });
+  if (db.prepare('SELECT 1 FROM users WHERE phone = ?').get(phone))
+    return res.status(409).json({ error: 'Este telefone já está cadastrado.' });
+  if (platform_id && db.prepare('SELECT 1 FROM users WHERE platform_id = ? COLLATE NOCASE').get(platform_id)) {
+    af.logEvent('duplicate_platform_id', { req, detail: `${platform_id} · ${email}` });
+    return res.status(409).json({ error: 'Este ID da plataforma já está cadastrado.' });
+  }
+
+  // convite: só vale se o código existir e a conta de quem convidou não estiver bloqueada
+  const inviter = aff.findByCode(req.body?.ref);
+  const referredBy = inviter && !inviter.blocked ? inviter.id : null;
+
+  const hash = bcrypt.hashSync(password, 10);
+  const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, platform_id, reg_ip, reg_device, last_ip, ref_code, referred_by, ref_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(name, email, phone, hash, platform_id, req.ip, req.device, req.ip, aff.newRefCode(), referredBy, referredBy ? 'pending' : null);
+  const id = Number(r.lastInsertRowid);
+  af.touchDevice(id, req);
+  af.logEvent('register', { req, userId: id });
+  sign({ id, role: 'user' }, res, 'session', 24 * 7);
+  res.json({ ok: true });
+});
+
+app.post('/api/login', af.limit('login', 20, 900_000), (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (user && af.isLocked(user))
+    return res.status(429).json({ error: 'Conta temporariamente travada por muitas senhas erradas. Tente mais tarde.' });
+  if (!user || !bcrypt.compareSync(String(req.body?.password || ''), user.password_hash)) {
+    if (user) af.loginFailed(user, req);
+    af.logEvent('login_failed', { req, userId: user?.id, detail: email });
+    return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
+  }
+  if (user.blocked) return res.status(403).json({ error: 'Sua conta está bloqueada.' });
+  af.loginOk(user, req);
+  sign({ id: user.id, role: 'user' }, res, 'session', 24 * 7);
+  res.json({ ok: true });
+});
+
+app.post('/api/logout', (req, res) => { res.clearCookie('session'); res.json({ ok: true }); });
+
+app.get('/api/me', requireUser, (req, res) => {
+  const spins = db.prepare('SELECT id, code, prize_name, is_loss, delivered, created_at FROM spins WHERE user_id = ? ORDER BY id DESC LIMIT 20')
+    .all(req.user.id)
+    .map(s => ({ ...s, code: spinCode(s), redeem: !s.delivered ? redeemFor(req.user, s) : null }));
+  res.json({ user: publicUser(req.user), spins });
+});
+
+// Últimos ganhadores (nome abreviado) para o letreiro da página
+app.get('/api/winners', (req, res) => {
+  const rows = db.prepare(`SELECT s.prize_name, s.created_at, u.name FROM spins s JOIN users u ON u.id = s.user_id
+    WHERE s.is_loss = 0 ORDER BY s.id DESC LIMIT 15`).all();
+  res.json(rows.map(r => {
+    const [first, ...rest] = r.name.trim().split(/\s+/);
+    return { name: first + (rest.length ? ' ' + rest[rest.length - 1][0] + '.' : ''), prize: r.prize_name, created_at: r.created_at };
+  }));
+});
+
+// configuração pública usada pela página
+app.get('/api/config', (req, res) => res.json({ siteName: SITE_NAME, platformId: pidRequired() }));
+
+// nome de quem convidou (para mostrar no cadastro)
+app.get('/api/ref/:code', (req, res) => {
+  const u = aff.findByCode(req.params.code);
+  if (!u || u.blocked || aff.getConfig().mode === 'off') return res.status(404).json({ error: 'Convite inválido.' });
+  res.json({ name: aff.firstName(u.name) });
+});
+
+app.get('/api/affiliate', requireUser, (req, res) => res.json(aff.userSummary(req.user)));
+
+app.get('/api/wheel', (req, res) => {
+  res.json(wheelPrizes().map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })));
+});
+
+app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
+  const wait = af.spinCooldown(req.user.id);
+  if (wait) return res.status(429).json({ error: `Aguarde ${wait}s para girar de novo.` });
+  try {
+    const result = tx(() => {
+      const user = db.prepare('SELECT tokens, blocked FROM users WHERE id = ?').get(req.user.id);
+      if (user.blocked) throw fail(403, 'Sua conta está bloqueada.');
+      if (user.tokens < 1) throw fail(400, 'Você não tem tokens para girar.');
+
+      const prizes = wheelPrizes();
+      const total = prizes.reduce((s, p) => s + p.probability, 0);
+      if (!prizes.length || total <= 0) throw fail(503, 'A roleta está sem prêmios no momento.');
+
+      // sorteio ponderado com gerador criptográfico
+      let r = (crypto.randomInt(0, 1_000_000_000) / 1_000_000_000) * total;
+      let prize = prizes[prizes.length - 1];
+      for (const p of prizes) { if (r < p.probability) { prize = p; break; } r -= p.probability; }
+
+      // só desconta se ainda houver token (evita saldo negativo com cliques simultâneos)
+      const dec = db.prepare('UPDATE users SET tokens = tokens - 1 WHERE id = ? AND tokens > 0').run(req.user.id);
+      if (!dec.changes) throw fail(400, 'Você não tem tokens para girar.');
+      if (prize.quantity !== null) db.prepare('UPDATE prizes SET quantity = quantity - 1 WHERE id = ? AND quantity > 0').run(prize.id);
+      const code = prize.is_loss ? null : af.redeemCode();
+      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device);
+      const spin = { id: Number(ins.lastInsertRowid), code, prize_name: prize.name, is_loss: prize.is_loss };
+
+      // devolve a lista exatamente como estava na hora do giro para a animação parar no lugar certo
+      return {
+        prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss },
+        wheel: prizes.map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })),
+        tokens: user.tokens - 1,
+        code,
+        redeem: redeemFor(req.user, spin),
+      };
+    });
+    af.touchDevice(req.user.id, req);
+    res.json(result);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao girar a roleta.' });
+    if (!e.status) console.error(e);
+  }
+});
+
+// ---------- admin: login em 2 etapas (senha + Google Authenticator) ----------
+const safeEq = (a, b) => {
+  const ha = crypto.createHash('sha256').update(String(a)).digest(), hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+};
+
+app.post('/api/admin/login', af.limit('admin_login', 5, 900_000), async (req, res) => {
+  if (!safeEq(req.body?.user || '', ADMIN_USER) || !safeEq(req.body?.password || '', ADMIN_PASSWORD)) {
+    af.logEvent('admin_login_failed', { req });
+    return res.status(401).json({ error: 'Credenciais inválidas.' });
+  }
+  const secret = getSetting('admin_totp_secret');
+  if (secret) {
+    sign({ role: 'admin_pending', stage: 'verify' }, res, 'admin_pending', 1 / 6);
+    return res.json({ step: 'verify' });
+  }
+  // primeiro acesso: gera o segredo e mostra o QR Code para cadastrar no app
+  const newSecret = totp.generateSecret();
+  sign({ role: 'admin_pending', stage: 'setup', secret: newSecret }, res, 'admin_pending', 1 / 6);
+  const url = totp.otpauthUrl(newSecret, ADMIN_USER, SITE_NAME);
+  res.json({ step: 'setup', secret: newSecret.replace(/(.{4})/g, '$1 ').trim(), qr: await QRCode.toDataURL(url, { margin: 1, width: 240 }) });
+});
+
+app.post('/api/admin/2fa', af.limit('admin_2fa', 6, 900_000), (req, res) => {
+  const p = readToken(req, 'admin_pending');
+  if (!p || p.role !== 'admin_pending') return res.status(401).json({ error: 'Sessão expirada. Entre com a senha de novo.' });
+
+  let secret;
+  if (p.stage === 'setup') {
+    if (getSetting('admin_totp_secret')) return res.status(409).json({ error: 'O autenticador já foi configurado. Entre de novo.' });
+    secret = p.secret;
+  } else secret = getSetting('admin_totp_secret');
+
+  const counter = totp.verify(secret, req.body?.code);
+  const last = Number(getSetting('admin_totp_last', '0'));
+  if (counter === null || counter <= last) {
+    af.logEvent('admin_2fa_failed', { req });
+    return res.status(401).json({ error: 'Código inválido ou já usado. Confira a hora do celular e tente de novo.' });
+  }
+  setSetting('admin_totp_last', String(counter)); // impede reutilizar o mesmo código
+  if (p.stage === 'setup') {
+    setSetting('admin_totp_secret', secret);
+    setSetting('admin_sv', String(Number(adminSv()) + 1)); // derruba qualquer sessão antiga
+    af.logEvent('admin_2fa_enabled', { req });
+  }
+  res.clearCookie('admin_pending');
+  sign({ role: 'admin', sv: adminSv() }, res, 'admin', 12);
+  af.logEvent('admin_login', { req });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/logout', (req, res) => { res.clearCookie('admin'); res.json({ ok: true }); });
+
+app.use('/api/admin', requireAdmin);
+
+// encerra todas as sessões de admin (ex.: entrou de um computador que não é seu)
+app.post('/api/admin/logout-all', (req, res) => {
+  setSetting('admin_sv', String(Number(adminSv()) + 1));
+  af.logEvent('admin_logout_all', { req });
+  res.clearCookie('admin');
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/stats', (req, res) => {
+  res.json({
+    users: db.prepare('SELECT COUNT(*) c FROM users').get().c,
+    pending: db.prepare('SELECT COUNT(*) c FROM users WHERE verified = 0').get().c,
+    tokens: db.prepare('SELECT COALESCE(SUM(tokens),0) c FROM users').get().c,
+    spins: db.prepare('SELECT COUNT(*) c FROM spins').get().c,
+    toDeliver: db.prepare('SELECT COUNT(*) c FROM spins WHERE is_loss = 0 AND delivered = 0').get().c,
+    reviews: db.prepare("SELECT COUNT(*) c FROM users WHERE ref_status = 'review'").get().c,
+    alerts: db.prepare(`SELECT COUNT(*) c FROM security_events WHERE created_at > datetime('now', '-1 day')
+      AND type IN ('register_blocked','account_locked','admin_login_failed','admin_2fa_failed','duplicate_platform_id','rate_limited','referral_review')`).get().c,
+  });
+});
+
+// usuários
+app.get('/api/admin/users', (req, res) => {
+  const q = `%${String(req.query.q || '').trim()}%`;
+  const linked = af.linkedCounts();
+  const rows = db.prepare(`SELECT u.id, u.name, u.email, u.phone, u.platform_id, u.verified, u.blocked, u.tokens, u.created_at, u.reg_ip, u.last_ip,
+      u.ref_status, r.name AS ref_name
+    FROM users u LEFT JOIN users r ON r.id = u.referred_by
+    WHERE u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR u.platform_id LIKE ? ORDER BY u.id DESC LIMIT 200`).all(q, q, q, q);
+  res.json(rows.map(u => ({ ...u, linked: linked[u.id] || 0 })));
+});
+
+app.patch('/api/admin/users/:id', (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+  const { verified, blocked } = req.body || {};
+  let referral = null;
+  if (verified !== undefined) {
+    tx(() => {
+      db.prepare('UPDATE users SET verified = ? WHERE id = ?').run(verified ? 1 : 0, user.id);
+      if (verified && !user.verified) referral = aff.onVerified(user.id, req);
+    });
+  }
+  if (blocked !== undefined) {
+    db.prepare('UPDATE users SET blocked = ? WHERE id = ?').run(blocked ? 1 : 0, user.id);
+    af.logEvent(blocked ? 'user_blocked' : 'user_unblocked', { req, userId: user.id });
+  }
+  res.json({ ok: true, referral });
+});
+
+app.post('/api/admin/users/:id/tokens', (req, res) => {
+  const amount = parseInt(req.body?.amount, 10);
+  if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10000)
+    return res.status(400).json({ error: 'Quantidade inválida.' });
+  try {
+    const tokens = tx(() => {
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+      if (!user) throw fail(404, 'Usuário não encontrado.');
+      if (amount > 0 && !user.verified) throw fail(400, 'Aprove esta conta antes de dar tokens.');
+      if (amount > 0 && user.blocked) throw fail(400, 'Usuário bloqueado não pode receber tokens.');
+      // aviso de conta suspeita: precisa confirmar
+      const linked = af.linkedCounts()[user.id] || 0;
+      if (amount > 0 && linked && !req.body?.force)
+        throw Object.assign(fail(409, `Atenção: esta conta divide aparelho ou rede com ${linked} outra(s) conta(s). Confira na aba Antifraude.`), { needsConfirm: true });
+      const next = Math.max(0, user.tokens + amount);
+      db.prepare('UPDATE users SET tokens = ? WHERE id = ?').run(next, user.id);
+      db.prepare('INSERT INTO token_log (user_id, amount, reason) VALUES (?, ?, ?)')
+        .run(user.id, next - user.tokens, String(req.body?.reason || '').slice(0, 200) || null);
+      if (amount > 0) aff.onTokensGranted(user.id, amount); // modo %: rede acima ganha a sua parte
+      return next;
+    });
+    res.json({ ok: true, tokens });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message, needsConfirm: !!e.needsConfirm });
+  }
+});
+
+// afiliados
+app.get('/api/admin/affiliates', (req, res) => res.json(aff.adminOverview()));
+app.put('/api/admin/affiliates/config', (req, res) => {
+  const r = aff.setConfig(req.body || {});
+  if (r.error) return res.status(400).json(r);
+  res.json(r);
+});
+app.post('/api/admin/affiliates/:id/review', (req, res) => {
+  const ok = tx(() => aff.review(Number(req.params.id), !!req.body?.approve, req));
+  if (!ok) return res.status(404).json({ error: 'Convite não está em análise.' });
+  res.json({ ok: true });
+});
+
+// antifraude
+app.get('/api/admin/fraud', (req, res) => {
+  const events = db.prepare(`SELECT e.*, u.name, u.email FROM security_events e LEFT JOIN users u ON u.id = e.user_id
+    WHERE e.type NOT IN ('register', 'admin_login') ORDER BY e.id DESC LIMIT 150`).all();
+  res.json({ groups: af.linkedGroups(), events, config: af.CFG });
+});
+
+// prêmios
+function validPrize(b) {
+  const name = String(b.name || '').trim();
+  if (!name || name.length > 40) return { error: 'Nome do prêmio inválido (até 40 caracteres).' };
+  const color = /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : '#f59e0b';
+  const quantity = b.quantity === '' || b.quantity === null || b.quantity === undefined ? null : parseInt(b.quantity, 10);
+  if (quantity !== null && (!Number.isInteger(quantity) || quantity < 0)) return { error: 'Quantidade inválida.' };
+  const probability = Number(b.probability);
+  if (!Number.isFinite(probability) || probability < 0 || probability > 100) return { error: 'Probabilidade deve ser entre 0 e 100.' };
+  return { name, color, quantity, probability, is_loss: b.is_loss ? 1 : 0, active: b.active === false ? 0 : 1 };
+}
+
+app.get('/api/admin/prizes', (req, res) => {
+  res.json(db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM spins s WHERE s.prize_id = p.id) AS won FROM prizes p ORDER BY p.id`).all());
+});
+
+app.post('/api/admin/prizes', (req, res) => {
+  const p = validPrize(req.body || {});
+  if (p.error) return res.status(400).json(p);
+  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active);
+  res.json({ ok: true });
+});
+
+app.put('/api/admin/prizes/:id', (req, res) => {
+  const p = validPrize(req.body || {});
+  if (p.error) return res.status(400).json(p);
+  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=? WHERE id=?')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'Prêmio não encontrado.' });
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/prizes/:id', (req, res) => {
+  // mantém histórico: se já saiu em algum giro, só desativa
+  const used = db.prepare('SELECT 1 FROM spins WHERE prize_id = ?').get(req.params.id);
+  if (used) db.prepare('UPDATE prizes SET active = 0 WHERE id = ?').run(req.params.id);
+  else db.prepare('DELETE FROM prizes WHERE id = ?').run(req.params.id);
+  res.json({ ok: true, deactivated: !!used });
+});
+
+// configuração do resgate
+app.get('/api/admin/settings', (req, res) => {
+  res.json({ redeem_channel: getSetting('redeem_channel', 'none'), redeem_link: getSetting('redeem_link', ''),
+             require_platform_id: pidRequired() });
+});
+
+// cadastro: pedir ou não o ID da plataforma
+app.put('/api/admin/settings/signup', (req, res) => {
+  setSetting('require_platform_id', req.body?.require_platform_id ? '1' : '0');
+  res.json({ ok: true, require_platform_id: pidRequired() });
+});
+
+app.put('/api/admin/settings', (req, res) => {
+  const channel = String(req.body?.redeem_channel || 'none');
+  if (!['none', 'whatsapp', 'telegram'].includes(channel)) return res.status(400).json({ error: 'Canal inválido.' });
+  let link = '';
+  if (channel !== 'none') {
+    const r = normalizeLink(channel, req.body?.redeem_link);
+    if (r.error) return res.status(400).json(r);
+    link = r.link;
+  }
+  setSetting('redeem_channel', channel);
+  setSetting('redeem_link', link);
+  res.json({ ok: true, redeem_channel: channel, redeem_link: link });
+});
+
+// giros / entregas
+app.get('/api/admin/spins', (req, res) => {
+  const where = [], args = [];
+  if (req.query.pending === '1') where.push('s.is_loss = 0 AND s.delivered = 0');
+  const q = String(req.query.q || '').trim().replace(/^#/, '');
+  if (q) {
+    where.push('(s.code LIKE ? OR CAST(s.id AS TEXT) = ? OR u.name LIKE ? OR u.email LIKE ? OR u.platform_id LIKE ?)');
+    args.push(`%${q.toUpperCase()}%`, q, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  res.json(db.prepare(`SELECT s.id, s.code, s.prize_name, s.is_loss, s.delivered, s.created_at, s.ip,
+      u.name, u.email, u.phone, u.platform_id, u.blocked
+    FROM spins s JOIN users u ON u.id = s.user_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY s.id DESC LIMIT 300`).all(...args).map(s => ({ ...s, code: spinCode(s) })));
+});
+
+app.patch('/api/admin/spins/:id', (req, res) => {
+  db.prepare('UPDATE spins SET delivered = ? WHERE id = ?').run(req.body?.delivered ? 1 : 0, req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+
+app.listen(PORT, () => console.log(`${SITE_NAME} rodando em http://localhost:${PORT}  (admin: /admin)`));

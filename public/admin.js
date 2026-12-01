@@ -1,0 +1,399 @@
+const $ = s => document.querySelector(s);
+let prizes = [];
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !/\/(login|2fa)$/.test(url)) { showLogin(); throw new Error(data.error); }
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Erro inesperado.'), { data });
+  return data;
+}
+const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
+const fmtDate = s => new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const fmtPhone = p => p.length >= 10 ? `(${p.slice(0, 2)}) ${p.slice(2, -4)}-${p.slice(-4)}` : p;
+
+function showLogin(step = 'password') {
+  $('#loginView').classList.remove('hidden'); $('#panel').classList.add('hidden');
+  $('#logoutBtn').classList.add('hidden'); $('#logoutAllBtn').classList.add('hidden');
+  $('#loginForm').classList.toggle('hidden', step !== 'password');
+  $('#codeForm').classList.toggle('hidden', step === 'password');
+  $('#setupBox').classList.toggle('hidden', step !== 'setup');
+  $('#verifyBox2').classList.toggle('hidden', step !== 'verify');
+  if (step !== 'password') { $('#codeForm').reset(); setTimeout(() => $('#codeForm').code.focus(), 50); }
+}
+function showPanel() {
+  $('#loginView').classList.add('hidden'); $('#panel').classList.remove('hidden');
+  $('#logoutBtn').classList.remove('hidden'); $('#logoutAllBtn').classList.remove('hidden');
+}
+
+// etapa 1: usuário e senha
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); $('#loginMsg').textContent = '';
+  try {
+    const r = await api('/api/admin/login', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+    e.target.reset();
+    if (r.step === 'setup') { $('#qrImg').src = r.qr; $('#secretText').textContent = r.secret; }
+    showLogin(r.step);
+  } catch (err) { $('#loginMsg').textContent = err.message; }
+};
+// etapa 2: código do Google Authenticator
+$('#codeForm').onsubmit = async e => {
+  e.preventDefault(); $('#loginMsg').textContent = '';
+  try {
+    await api('/api/admin/2fa', { method: 'POST', body: { code: e.target.code.value.replace(/\s/g, '') } });
+    $('#qrImg').removeAttribute('src'); $('#secretText').textContent = '';
+    init();
+  } catch (err) {
+    $('#loginMsg').textContent = err.message;
+    if (/expirada|configurado/.test(err.message)) showLogin();
+  }
+};
+$('#backToLogin').onclick = () => { $('#loginMsg').textContent = ''; showLogin(); };
+$('#logoutBtn').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); showLogin(); };
+$('#logoutAllBtn').onclick = async () => {
+  if (!confirm('Desconectar o painel admin de TODOS os aparelhos (inclusive este)?')) return;
+  await api('/api/admin/logout-all', { method: 'POST' }); showLogin();
+};
+
+document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
+  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup })[b.dataset.tab]();
+});
+
+async function loadStats() {
+  const s = await api('/api/admin/stats');
+  $('#stats').innerHTML = [
+    ['Usuários', s.users], ['Aguardando aprovação', s.pending], ['Tokens em circulação', s.tokens],
+    ['Giros feitos', s.spins], ['Prêmios a entregar', s.toDeliver], ['Alertas (24 h)', s.alerts],
+  ].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  $('#alertBadge').textContent = s.alerts;
+  $('#alertBadge').classList.toggle('hidden', !s.alerts);
+  paintReviewBadge(s.reviews);
+}
+
+// ---------- usuários ----------
+let searchTimer;
+$('#userSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadUsers, 250); };
+
+async function loadUsers() {
+  const users = await api('/api/admin/users?q=' + encodeURIComponent($('#userSearch').value));
+  $('#usersBody').innerHTML = users.map(u => `<tr data-id="${u.id}" data-verified="${u.verified}" data-blocked="${u.blocked}">
+    <td><b>${esc(u.name)}</b><br><small class="hint">desde ${fmtDate(u.created_at)}</small>
+      ${u.ref_name ? `<br><small class="hint">🤝 convidado por ${esc(u.ref_name)}${u.ref_status === 'review' ? ' · <b style="color:var(--gold)">em análise</b>' : ''}</small>` : ''}</td>
+    <td>${esc(u.email)}<br><small class="hint">${esc(fmtPhone(u.phone))}</small></td>
+    <td>${u.platform_id ? `<code>${esc(u.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
+    <td>${u.blocked ? '<span class="badge bad">Bloqueado</span>' : u.verified ? '<span class="badge ok">Aprovado</span>' : '<span class="badge wait">Pendente</span>'}
+      ${u.linked ? `<br><span class="badge risk" title="Divide aparelho ou rede com outras contas">⚠️ ${u.linked} conta(s) ligada(s)</span>` : ''}</td>
+    <td><b style="font-size:18px">${u.tokens}</b></td>
+    <td><div class="row">
+      <input class="tok-input" type="number" value="1" ${u.verified ? '' : 'disabled title="Aprove a conta primeiro"'}>
+      <button class="btn primary sm" data-act="add" ${u.verified ? '' : 'disabled'}>+ Adicionar</button>
+      <button class="btn sm" data-act="sub">− Remover</button>
+    </div></td>
+    <td><div class="row">
+      <button class="btn sm ${u.verified ? 'ghost' : 'primary'}" data-act="verify">${u.verified ? 'Remover aprovação' : 'Aprovar conta'}</button>
+      <button class="btn sm ${u.blocked ? 'ghost' : 'danger'}" data-act="block">${u.blocked ? 'Desbloquear' : 'Bloquear'}</button>
+    </div></td>
+  </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum usuário encontrado.</td></tr>';
+  loadStats();
+}
+
+$('#usersBody').onclick = async e => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  const tr = btn.closest('tr'), id = tr.dataset.id, act = btn.dataset.act;
+  const u = { verified: tr.dataset.verified === '1', blocked: tr.dataset.blocked === '1' };
+  try {
+    if (act === 'add' || act === 'sub') {
+      const n = parseInt(tr.querySelector('.tok-input').value, 10);
+      if (!(n > 0)) return alert('Informe uma quantidade maior que zero.');
+      const body = { amount: act === 'add' ? n : -n };
+      try { await api(`/api/admin/users/${id}/tokens`, { method: 'POST', body }); }
+      catch (err) {
+        if (!err.data?.needsConfirm) throw err;
+        if (!confirm(err.message + '\n\nDar os tokens mesmo assim?')) return;
+        await api(`/api/admin/users/${id}/tokens`, { method: 'POST', body: { ...body, force: true } });
+      }
+    } else if (act === 'verify') {
+      const r = await api(`/api/admin/users/${id}`, { method: 'PATCH', body: { verified: !u.verified } });
+      if (r.referral === 'review') alert('Conta aprovada. O convite desta conta foi para análise (mesmo aparelho ou rede de quem convidou). Veja na aba Afiliados.');
+    } else if (act === 'block') {
+      await api(`/api/admin/users/${id}`, { method: 'PATCH', body: { blocked: !u.blocked } });
+    }
+    loadUsers();
+  } catch (err) { alert(err.message); }
+};
+
+// ---------- prêmios ----------
+async function loadPrizes() {
+  prizes = await api('/api/admin/prizes');
+  const live = prizes.filter(p => p.active && p.probability > 0 && (p.quantity === null || p.quantity > 0));
+  const liveTotal = live.reduce((s, p) => s + p.probability, 0);
+  $('#prizesBody').innerHTML = prizes.map(p => {
+    const isLive = live.includes(p);
+    const real = isLive && liveTotal ? (p.probability / liveTotal * 100).toFixed(2) + '%' : '—';
+    const status = !p.active ? '<span class="badge bad">Inativo</span>'
+      : p.quantity === 0 ? '<span class="badge wait">Esgotado</span>'
+      : p.probability <= 0 ? '<span class="badge wait">0% chance</span>' : '<span class="badge ok">Na roleta</span>';
+    return `<tr data-id="${p.id}">
+      <td><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${p.is_loss ? ' <small class="hint">(não ganhou)</small>' : ''}</td>
+      <td>${p.quantity === null ? '∞ ilimitado' : p.quantity}</td>
+      <td>${p.probability}%</td>
+      <td>${real}</td>
+      <td>${p.won}</td>
+      <td>${status}</td>
+      <td><div class="row"><button class="btn sm" data-act="edit">Editar</button><button class="btn sm danger" data-act="del">Excluir</button></div></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
+
+  const total = prizes.filter(p => p.active).reduce((s, p) => s + p.probability, 0);
+  $('#probTotal').innerHTML = `Soma das probabilidades (ativos): <b style="color:${Math.abs(total - 100) < 0.001 ? 'var(--ok)' : 'var(--gold)'}">${+total.toFixed(2)}%</b>` +
+    (Math.abs(total - 100) < 0.001 ? ' ✓' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").');
+}
+
+function resetPrizeForm() {
+  const f = $('#prizeForm'); f.reset(); f.id.value = ''; f.active.checked = true;
+  $('#prizeFormTitle').textContent = 'Novo prêmio';
+}
+$('#prizeCancel').onclick = resetPrizeForm;
+
+$('#prizeForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const body = { name: f.name.value, quantity: f.quantity.value, probability: f.probability.value,
+                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked };
+  try {
+    await api(f.id.value ? `/api/admin/prizes/${f.id.value}` : '/api/admin/prizes', { method: f.id.value ? 'PUT' : 'POST', body });
+    $('#prizeMsg').className = 'msg ok'; $('#prizeMsg').textContent = 'Prêmio salvo!';
+    resetPrizeForm(); loadPrizes();
+  } catch (err) { $('#prizeMsg').className = 'msg err'; $('#prizeMsg').textContent = err.message; }
+};
+
+$('#prizesBody').onclick = async e => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  const p = prizes.find(x => x.id == btn.closest('tr').dataset.id);
+  if (btn.dataset.act === 'edit') {
+    const f = $('#prizeForm');
+    f.id.value = p.id; f.name.value = p.name; f.quantity.value = p.quantity ?? ''; f.probability.value = p.probability;
+    f.color.value = p.color; f.is_loss.checked = !!p.is_loss; f.active.checked = !!p.active;
+    $('#prizeFormTitle').textContent = 'Editar prêmio'; f.scrollIntoView({ behavior: 'smooth' });
+  } else if (confirm(`Excluir "${p.name}"?`)) {
+    const r = await api(`/api/admin/prizes/${p.id}`, { method: 'DELETE' });
+    if (r.deactivated) alert('Esse prêmio já saiu em giros, então foi apenas desativado (o histórico foi mantido).');
+    loadPrizes();
+  }
+};
+
+// ---------- giros ----------
+$('#onlyPending').onchange = loadSpins;
+let spinTimer;
+$('#spinSearch').oninput = () => { clearTimeout(spinTimer); spinTimer = setTimeout(loadSpins, 250); };
+async function loadSpins() {
+  const qs = new URLSearchParams({ q: $('#spinSearch').value.trim() });
+  if ($('#onlyPending').checked) qs.set('pending', '1');
+  const spins = await api('/api/admin/spins?' + qs);
+  $('#spinsBody').innerHTML = spins.map(s => `<tr data-id="${s.id}">
+    <td>${s.is_loss ? '<span class="hint">—</span>' : `<code><b>${esc(s.code)}</b></code>`}</td>
+    <td>${fmtDate(s.created_at)}</td>
+    <td>${esc(s.name)}${s.blocked ? ' <span class="badge bad">Bloqueado</span>' : ''}</td>
+    <td>${esc(s.email)}<br><small class="hint">${esc(fmtPhone(s.phone))}</small></td>
+    <td>${s.platform_id ? `<code>${esc(s.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
+    <td>${s.is_loss ? '<span class="hint">' + esc(s.prize_name) + '</span>' : '🎁 <b>' + esc(s.prize_name) + '</b>'}</td>
+    <td>${s.is_loss ? '—' : `<button class="btn sm ${s.delivered ? 'ghost' : 'primary'}" data-delivered="${s.delivered ? 0 : 1}">${s.delivered ? '✅ Entregue' : 'Marcar entregue'}</button>`}</td>
+  </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum giro encontrado.</td></tr>';
+  loadStats();
+}
+$('#spinsBody').onclick = async e => {
+  const btn = e.target.closest('button[data-delivered]'); if (!btn) return;
+  await api(`/api/admin/spins/${btn.closest('tr').dataset.id}`, { method: 'PATCH', body: { delivered: btn.dataset.delivered === '1' } });
+  loadSpins();
+};
+
+// ---------- resgate ----------
+const REDEEM_HELP = {
+  whatsapp: { label: 'Link ou número do WhatsApp', ph: 'https://wa.me/5511999999999',
+    hint: 'Cole o link wa.me ou só o número com DDI + DDD (ex.: 5511999999999). A mensagem com o prêmio, código e ID do jogador já vai preenchida.' },
+  telegram: { label: 'Link ou usuário do Telegram', ph: 'https://t.me/seuusuario',
+    hint: 'Cole o link t.me/... ou o @usuario. Ao clicar, a mensagem com o prêmio e o código é copiada para o jogador colar no chat.' },
+};
+function paintRedeemField() {
+  const ch = $('#redeemChannel').value, h = REDEEM_HELP[ch];
+  $('#redeemLinkBox').classList.toggle('hidden', !h);
+  $('#redeemLink').required = !!h;
+  if (h) { $('#redeemLinkLabel').textContent = h.label; $('#redeemLink').placeholder = h.ph; $('#redeemLinkHint').textContent = h.hint; }
+}
+$('#redeemChannel').onchange = () => { $('#redeemLink').value = ''; paintRedeemField(); };
+
+function paintRedeemPreview(cfg) {
+  const box = $('#redeemPreview');
+  box.classList.toggle('hidden', cfg.redeem_channel === 'none');
+  if (cfg.redeem_channel !== 'none')
+    box.innerHTML = `Ativo: <span class="badge ok">${cfg.redeem_channel === 'whatsapp' ? 'WhatsApp' : 'Telegram'}</span>
+      <a href="${esc(cfg.redeem_link)}" target="_blank" rel="noopener">${esc(cfg.redeem_link)}</a>`;
+}
+
+async function loadRedeem() {
+  const cfg = await api('/api/admin/settings');
+  $('#redeemChannel').value = cfg.redeem_channel;
+  paintRedeemField();
+  $('#redeemLink').value = cfg.redeem_link;
+  paintRedeemPreview(cfg);
+}
+
+$('#redeemForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const cfg = await api('/api/admin/settings', { method: 'PUT', body: { redeem_channel: $('#redeemChannel').value, redeem_link: $('#redeemLink').value } });
+    $('#redeemLink').value = cfg.redeem_link;
+    $('#redeemMsg').className = 'msg ok'; $('#redeemMsg').textContent = 'Salvo! Os próximos ganhadores serão direcionados para cá.';
+    paintRedeemPreview(cfg);
+  } catch (err) { $('#redeemMsg').className = 'msg err'; $('#redeemMsg').textContent = err.message; }
+};
+
+// ---------- antifraude ----------
+const EVENT_NAMES = {
+  register_blocked: ['🚫 Cadastro bloqueado', 'bad'], login_failed: ['🔑 Senha errada', 'wait'],
+  account_locked: ['🔒 Conta travada', 'bad'], duplicate_platform_id: ['♊ ID da plataforma repetido', 'bad'],
+  rate_limited: ['⏱️ Excesso de tentativas', 'wait'], admin_login_failed: ['🛑 Senha do admin errada', 'bad'],
+  admin_2fa_failed: ['🛑 Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['✅ 2FA do admin ativado', 'ok'],
+  admin_2fa_reset: ['♻️ 2FA do admin resetado', 'wait'], admin_logout_all: ['🚪 Admin saiu de todos', 'ok'],
+  referral_review: ['🔎 Convite suspeito (em análise)', 'wait'], referral_approved: ['✅ Convite aprovado', 'ok'],
+  referral_rejected: ['❌ Convite recusado', 'bad'],
+  user_blocked: ['⛔ Usuário bloqueado', 'wait'], user_unblocked: ['✅ Usuário desbloqueado', 'ok'],
+};
+const REASONS = { honeypot: 'robô (campo armadilha)', too_fast: 'robô (preencheu rápido demais)', disposable_email: 'e-mail temporário',
+  device_limit: 'limite de contas no aparelho', ip_limit: 'limite de cadastros na rede' };
+
+async function loadFraud() {
+  const { groups, events, config } = await api('/api/admin/fraud');
+  $('#groups').innerHTML = groups.length ? groups.map(g => `<div class="group">
+      <div class="group-head">${g.type === 'device'
+        ? '<span class="badge bad">📱 Mesmo aparelho</span>' : '<span class="badge wait">🌐 Mesma rede</span>'}
+        <code class="hint">${esc(g.type === 'ip' ? g.value : g.value.slice(0, 8) + '…')}</code>
+        <span class="hint">${g.users.length} contas</span></div>
+      <div class="table-wrap"><table><tbody>${g.users.map(u => `<tr data-id="${u.id}" data-blocked="${u.blocked}">
+        <td><b>${esc(u.name)}</b><br><small class="hint">${esc(u.email)}</small></td>
+        <td>${u.platform_id ? `<code>${esc(u.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
+        <td>${u.blocked ? '<span class="badge bad">Bloqueado</span>' : u.verified ? '<span class="badge ok">Aprovado</span>' : '<span class="badge wait">Pendente</span>'}</td>
+        <td>🪙 ${u.tokens}</td>
+        <td><button class="btn sm ${u.blocked ? 'ghost' : 'danger'}" data-block>${u.blocked ? 'Desbloquear' : 'Bloquear'}</button></td>
+      </tr>`).join('')}</tbody></table></div></div>`).join('')
+    : '<p class="hint">✅ Nenhuma conta suspeita encontrada.</p>';
+
+  $('#protections').innerHTML = [
+    `Máximo de <b>${config.maxAccountsPerDevice}</b> conta(s) por aparelho`,
+    `Máximo de <b>${config.maxAccountsPerIp24h}</b> cadastros por rede a cada 24 h`,
+    'E-mail, telefone e ID da plataforma (quando pedido) não podem se repetir',
+    'E-mails temporários bloqueados',
+    'Armadilha anti-robô no cadastro',
+    `Conta travada por ${config.loginLockMinutes} min após ${config.loginMaxFails} senhas erradas`,
+    `Intervalo mínimo de ${config.spinCooldownMs / 1000}s entre giros`,
+    'Tokens só para contas aprovadas; aviso antes de dar tokens a contas ligadas',
+    'Código de resgate aleatório e único por prêmio (não dá para adivinhar ou reaproveitar)',
+    'Sorteio feito no servidor; painel admin protegido com Google Authenticator',
+  ].map(t => `<li>${t}</li>`).join('');
+
+  $('#eventsBody').innerHTML = events.map(ev => {
+    const [label, cls] = EVENT_NAMES[ev.type] || [ev.type, 'wait'];
+    let detail = ev.detail || '';
+    const reason = detail.split(' · ')[0];
+    if (REASONS[reason]) detail = REASONS[reason] + detail.slice(reason.length);
+    return `<tr><td>${fmtDate(ev.created_at)}</td><td><span class="badge ${cls}">${label}</span></td>
+      <td>${ev.name ? esc(ev.name) + '<br><small class="hint">' + esc(ev.email) + '</small>' : '—'}</td>
+      <td><code class="hint">${esc(ev.ip || '—')}</code></td><td class="hint">${esc(detail)}</td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="hint">Nenhum evento ainda.</td></tr>';
+  loadStats();
+}
+$('#groups').onclick = async e => {
+  const btn = e.target.closest('button[data-block]'); if (!btn) return;
+  const tr = btn.closest('tr');
+  await api(`/api/admin/users/${tr.dataset.id}`, { method: 'PATCH', body: { blocked: tr.dataset.blocked !== '1' } });
+  loadFraud();
+};
+
+// ---------- afiliados ----------
+for (let i = 0; i < 10; i++) $('#barInputs').insertAdjacentHTML('beforeend',
+  `<label class="cfg-cell"><span>Casa ${i + 1}</span><input type="number" min="0" max="1000" step="1" data-bar="${i}"></label>`);
+for (let i = 0; i < 6; i++) $('#lvlInputs').insertAdjacentHTML('beforeend',
+  `<label class="cfg-cell"><span>Nível ${i + 1}</span><input type="number" min="0" max="100" step="0.01" data-lvl="${i}"></label>`);
+
+function paintAffMode() {
+  const mode = $('#affForm').querySelector('[name=mode]:checked')?.value || 'off';
+  $('#barCfg').classList.toggle('hidden', mode !== 'bar');
+  $('#lvlCfg').classList.toggle('hidden', mode !== 'percent');
+  const lv = [...document.querySelectorAll('[data-lvl]')].map(i => Number(i.value || 0));
+  $('#lvlExample').innerHTML = 'Exemplo: se você der <b>100 tokens</b> a alguém, a rede acima ganha: ' +
+    lv.map((p, i) => p ? `nível ${i + 1} → ${String(p).replace('.', ',')}` : '').filter(Boolean).join(' · ') +
+    '. Frações vão acumulando até virar 1 giro.';
+}
+$('#affForm').addEventListener('input', paintAffMode);
+
+async function loadAff() {
+  const d = await api('/api/admin/affiliates');
+  const f = $('#affForm');
+  f.querySelector(`[name=mode][value=${d.config.mode}]`).checked = true;
+  f.reviewSameIp.checked = d.config.reviewSameIp;
+  d.config.bar.forEach((v, i) => document.querySelector(`[data-bar="${i}"]`).value = v);
+  d.config.levels.forEach((v, i) => document.querySelector(`[data-lvl="${i}"]`).value = v);
+  paintAffMode();
+  $('#affStats').innerHTML = [['Convidados', d.stats.invited], ['Convites aprovados', d.stats.counted],
+    ['Em análise', d.stats.review], ['Giros pagos a afiliados', String(d.stats.paid).replace('.', ',')]]
+    .map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  $('#reviewBody').innerHTML = d.reviews.map(r => `<tr data-id="${r.id}">
+      <td><b>${esc(r.name)}</b><br><small class="hint">${esc(r.email)}</small></td>
+      <td>${r.platform_id ? `<code>${esc(r.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
+      <td>${esc(r.ref_name)}<br><small class="hint">${esc(r.ref_email)}</small></td>
+      <td><div class="row"><button class="btn sm primary" data-approve="1">Aprovar</button><button class="btn sm danger" data-approve="0">Recusar</button></div></td>
+    </tr>`).join('') || '<tr><td colspan="4" class="hint">✅ Nenhum convite em análise.</td></tr>';
+  $('#topBody').innerHTML = d.top.map(t => `<tr>
+      <td><b>${esc(t.name)}</b><br><small class="hint">${esc(t.email)}</small></td>
+      <td><code>${esc(t.ref_code)}</code></td><td>${t.invited}</td><td>${t.counted}</td>
+      <td>${t.ref_progress}/10${t.ref_cycles ? ` · 🏅${t.ref_cycles}` : ''}</td>
+      <td>${String(Math.round(t.ref_earned * 100) / 100).replace('.', ',')}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="hint">Ninguém convidou ainda.</td></tr>';
+  paintReviewBadge(d.stats.review);
+}
+function paintReviewBadge(n) { $('#reviewBadge').textContent = n; $('#reviewBadge').classList.toggle('hidden', !n); }
+
+$('#affForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const body = {
+    mode: f.querySelector('[name=mode]:checked')?.value || 'off',
+    reviewSameIp: f.reviewSameIp.checked,
+    bar: [...document.querySelectorAll('[data-bar]')].map(i => Number(i.value || 0)),
+    levels: [...document.querySelectorAll('[data-lvl]')].map(i => Number(i.value || 0)),
+  };
+  try {
+    await api('/api/admin/affiliates/config', { method: 'PUT', body });
+    $('#affMsg').className = 'msg ok'; $('#affMsg').textContent = '  Salvo!';
+    loadAff();
+  } catch (err) { $('#affMsg').className = 'msg err'; $('#affMsg').textContent = '  ' + err.message; }
+};
+$('#reviewBody').onclick = async e => {
+  const btn = e.target.closest('button[data-approve]'); if (!btn) return;
+  await api(`/api/admin/affiliates/${btn.closest('tr').dataset.id}/review`, { method: 'POST', body: { approve: btn.dataset.approve === '1' } });
+  loadAff();
+};
+
+// ---------- cadastro ----------
+async function loadSignup() {
+  const cfg = await api('/api/admin/settings');
+  $('#pidToggle').checked = cfg.require_platform_id;
+}
+$('#pidToggle').onchange = async e => {
+  try {
+    const r = await api('/api/admin/settings/signup', { method: 'PUT', body: { require_platform_id: e.target.checked } });
+    $('#signupMsg').className = 'msg ok';
+    $('#signupMsg').textContent = r.require_platform_id ? '✅ O ID da plataforma agora é pedido no cadastro.' : '✅ O campo ID da plataforma foi removido do cadastro.';
+  } catch (err) { $('#signupMsg').className = 'msg err'; $('#signupMsg').textContent = err.message; e.target.checked = !e.target.checked; }
+};
+
+async function init() {
+  try { await loadUsers(); showPanel(); } catch { showLogin(); }
+}
+init();

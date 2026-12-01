@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Giro Premiado</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">🎡 Giro Premiado · <span>Admin</span></div>
+  <div class="row"><a href="/" class="hint">Ver roleta</a><button class="btn ghost sm hidden" id="logoutAllBtn" title="Desconecta o admin de todos os computadores e celulares">Sair de todos os aparelhos</button><button class="btn ghost sm hidden" id="logoutBtn">Sair</button></div>
+</header>
+
+<section id="loginView" class="auth card hidden">
+  <form id="loginForm">
+    <h3 style="margin-top:0">🔐 Acesso do administrador</h3>
+    <label>Usuário</label><input name="user" required autocomplete="username">
+    <label>Senha</label><input name="password" type="password" required autocomplete="current-password">
+    <button class="btn primary block">Continuar</button>
+  </form>
+
+  <!-- etapa 2: código do Google Authenticator -->
+  <form id="codeForm" class="hidden">
+    <div id="setupBox" class="hidden">
+      <h3 style="margin-top:0">Ative o Google Authenticator</h3>
+      <ol class="hint steps">
+        <li>Instale o <b>Google Authenticator</b> (ou Authy / Microsoft Authenticator) no celular.</li>
+        <li>Toque em <b>+</b> → <b>Ler código QR</b> e aponte para a imagem abaixo.</li>
+        <li>Digite o código de 6 dígitos que aparecer no app.</li>
+      </ol>
+      <div class="qr-box"><img id="qrImg" alt="QR Code do autenticador"></div>
+      <div class="hint">Não consegue ler? Digite esta chave no app:</div>
+      <code id="secretText" class="secret"></code>
+    </div>
+    <div id="verifyBox2" class="hidden">
+      <h3 style="margin-top:0">Verificação em 2 etapas</h3>
+      <p class="hint">Abra o Google Authenticator e digite o código de 6 dígitos.</p>
+    </div>
+    <label>Código de 6 dígitos</label>
+    <input name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="000000">
+    <button class="btn primary block">Confirmar</button>
+    <button type="button" class="btn ghost block" id="backToLogin">Voltar</button>
+  </form>
+  <div id="loginMsg" class="msg err"></div>
+</section>
+
+<main id="panel" class="wrap hidden">
+  <div class="stats" id="stats"></div>
+
+  <div class="admin-tabs">
+    <button data-tab="users" class="active">Usuários & Tokens</button>
+    <button data-tab="prizes">Prêmios & Probabilidades</button>
+    <button data-tab="spins">Giros & Entregas</button>
+    <button data-tab="redeem">Resgate do prêmio</button>
+    <button data-tab="signup">⚙️ Cadastro</button>
+    <button data-tab="aff">🤝 Afiliados <span id="reviewBadge" class="badge wait hidden"></span></button>
+    <button data-tab="fraud">🛡️ Antifraude <span id="alertBadge" class="badge bad hidden"></span></button>
+  </div>
+
+  <!-- Usuários -->
+  <section data-panel="users" class="card">
+    <div class="row" style="margin-bottom:12px">
+      <input id="userSearch" placeholder="Buscar por nome, e-mail, telefone ou ID da plataforma" style="flex:1;min-width:220px">
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Nome</th><th>Contato</th><th>ID plataforma</th><th>Status</th><th>Tokens</th><th>Adicionar / remover tokens</th><th></th></tr></thead>
+      <tbody id="usersBody"></tbody>
+    </table></div>
+  </section>
+
+  <!-- Prêmios -->
+  <section data-panel="prizes" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0" id="prizeFormTitle">Novo prêmio</h3>
+      <form id="prizeForm" class="grid-form">
+        <input type="hidden" name="id">
+        <div><label>Nome do prêmio</label><input name="name" required maxlength="40" placeholder="Ex.: R$ 50 no Pix"></div>
+        <div><label>Quantidade em estoque</label><input name="quantity" type="number" min="0" placeholder="vazio = ilimitado"></div>
+        <div><label>Probabilidade (%)</label><input name="probability" type="number" min="0" max="100" step="0.01" required></div>
+        <div><label>Cor na roleta</label><input name="color" type="color" value="#f59e0b"></div>
+        <div><label><input type="checkbox" name="is_loss"> É "não ganhou nada"</label>
+             <label><input type="checkbox" name="active" checked> Ativo na roleta</label></div>
+        <div class="row"><button class="btn primary">Salvar</button><button type="button" class="btn ghost" id="prizeCancel">Cancelar</button></div>
+      </form>
+      <div id="prizeMsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Prêmio</th><th>Estoque</th><th>Probabilidade</th><th>Chance real</th><th>Já saiu</th><th>Status</th><th></th></tr></thead>
+        <tbody id="prizesBody"></tbody>
+      </table></div>
+      <div class="prob-total" id="probTotal"></div>
+      <div class="hint">A "chance real" considera só os prêmios ativos e com estoque. Quando um prêmio esgota, ele sai da roleta e as chances dos outros são redistribuídas.</div>
+    </div>
+  </section>
+
+  <!-- Giros -->
+  <section data-panel="spins" class="card hidden">
+    <div class="row" style="margin-bottom:12px">
+      <input id="spinSearch" placeholder="Buscar pelo código do resgate (ex.: K7QM-4XPA), nome, e-mail ou ID" style="flex:1;min-width:220px">
+      <label style="margin:0"><input type="checkbox" id="onlyPending"> Só prêmios a entregar</label>
+    </div>
+    <p class="hint" style="margin-top:0">🛡️ Antes de entregar, confira se o <b>código</b> que o ganhador mandou bate com o desta lista, e se o nome e o contato são os mesmos.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Código</th><th>Data</th><th>Usuário</th><th>Contato</th><th>ID plataforma</th><th>Resultado</th><th>Entrega</th></tr></thead>
+      <tbody id="spinsBody"></tbody>
+    </table></div>
+  </section>
+  <!-- Resgate -->
+  <section data-panel="redeem" class="card hidden" style="max-width:640px">
+    <h3 style="margin-top:0">Para onde o ganhador vai para resgatar</h3>
+    <p class="hint" style="font-size:14px">Quando alguém ganha, aparece uma comemoração com um botão que leva o jogador direto para o canal escolhido aqui.</p>
+    <form id="redeemForm">
+      <label>Canal de resgate</label>
+      <select name="redeem_channel" id="redeemChannel">
+        <option value="none">Nenhum (eu entro em contato)</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="telegram">Telegram</option>
+      </select>
+      <div id="redeemLinkBox" class="hidden">
+        <label id="redeemLinkLabel">Link</label>
+        <input name="redeem_link" id="redeemLink">
+        <div class="hint" id="redeemLinkHint"></div>
+      </div>
+      <button class="btn primary" style="margin-top:16px">Salvar</button>
+    </form>
+    <div id="redeemMsg" class="msg"></div>
+    <div id="redeemPreview" class="redeem-preview hidden"></div>
+  </section>
+  <!-- Cadastro -->
+  <section data-panel="signup" class="card hidden" style="max-width:640px">
+    <h3 style="margin-top:0">Campos do cadastro</h3>
+    <label class="check"><input type="checkbox" id="pidToggle"> Pedir o <b>ID da plataforma</b> no cadastro</label>
+    <p class="hint">Ativado: o campo aparece e é obrigatório para novos jogadores. Desativado: o campo some do cadastro. Quem já se cadastrou continua com o ID salvo.</p>
+    <div id="signupMsg" class="msg"></div>
+  </section>
+
+  <!-- Afiliados -->
+  <section data-panel="aff" class="hidden">
+    <div class="stats" id="affStats"></div>
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">Como os convites são recompensados</h3>
+      <form id="affForm">
+        <div class="mode-pick">
+          <label class="mode-opt"><input type="radio" name="mode" value="off"><span><b>Desativado</b><small>Ninguém vê o programa de convites.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>🎁 Barra de presentes</b><small>Cada convidado aprovado enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos giros vale. Ao completar, recomeça.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="percent"><span><b>📈 Porcentagem por níveis</b><small>Quando você dá tokens a alguém, quem convidou ganha uma % disso — e quem convidou esse também, até 6 níveis.</small></span></label>
+        </div>
+
+        <div id="barCfg" class="hidden">
+          <h4>Presentes da barra <span class="hint">(giros em cada casa; 0 = sem presente)</span></h4>
+          <div class="cfg-grid" id="barInputs"></div>
+        </div>
+        <div id="lvlCfg" class="hidden">
+          <h4>Porcentagem por nível <span class="hint">(sobre os tokens que o convidado recebe de você)</span></h4>
+          <div class="cfg-grid six" id="lvlInputs"></div>
+          <div class="hint" id="lvlExample"></div>
+        </div>
+
+        <label class="check"><input type="checkbox" name="reviewSameIp"> Mandar para análise convites feitos na <b>mesma rede (IP)</b> de quem convidou</label>
+        <div class="hint">Convites no <b>mesmo aparelho</b> sempre vão para análise. Todo convite só vale depois que você <b>aprova a conta</b> do convidado.</div>
+        <button class="btn primary" style="margin-top:14px">Salvar</button>
+        <span id="affMsg" class="msg"></span>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">🔎 Convites em análise</h3>
+      <p class="hint" style="margin-top:0">O convidado e quem convidou usam o mesmo aparelho ou a mesma rede. Pode ser alguém criando conta falsa para ganhar presente.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Convidado</th><th>ID plataforma</th><th>Convidado por</th><th></th></tr></thead>
+        <tbody id="reviewBody"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">🏆 Quem mais convida</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Afiliado</th><th>Código</th><th>Convidou</th><th>Aprovados</th><th>Barra</th><th>Giros ganhos</th></tr></thead>
+        <tbody id="topBody"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- Antifraude -->
+  <section data-panel="fraud" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">Contas ligadas (mesmo aparelho ou mesma rede)</h3>
+      <p class="hint" style="margin-top:0">Golpistas costumam criar várias contas no mesmo celular ou na mesma internet para ganhar mais giros. Aparelho igual é um sinal forte; rede igual pode ser só uma família ou o Wi-Fi de um lugar público.</p>
+      <div id="groups"></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">Proteções ativas</h3>
+      <ul class="hint protections" id="protections"></ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Eventos de segurança</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Quando</th><th>Evento</th><th>Conta</th><th>IP</th><th>Detalhe</th></tr></thead>
+        <tbody id="eventsBody"></tbody>
+      </table></div>
+    </div>
+  </section>
+</main>
+
+<script src="/admin.js"></script>
+</body>
+</html>
