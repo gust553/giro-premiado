@@ -1,10 +1,11 @@
 // Giro Premiado na Cloudflare
-// - Páginas, scripts, fontes e ícones: entregues direto pela Cloudflare (pasta public/)
+// - Páginas, scripts, fontes e ícones: embutidos no próprio Worker (pasta public/, veja build-static.js)
 // - API, mídia dos anúncios e /healthz: um único Durable Object ("principal") roda o mesmo servidor da versão Node,
 //   com o banco SQLite dele (permanente, com 30 dias de recuperação).
 import { DurableObject } from 'cloudflare:workers';
 import { handleAsNodeRequest } from 'cloudflare:node';
 import boot from './boot.js';
+import { FILES } from './static-files.js';
 
 const PORT = 8080;          // na Cloudflare a "porta" é só um nome interno para achar o servidor
 let listening = false;
@@ -50,17 +51,19 @@ export default {
     if (p.startsWith('/api/') || p.startsWith('/media/') || p === '/healthz') {
       return env.GIRO.get(env.GIRO.idFromName('principal')).fetch(request);
     }
-    // páginas: CSS/JS ganham a "impressão digital" da versão publicada (o celular guarda e só baixa de novo quando muda)
-    if (p === '/' || p === '/admin') {
-      const res = await env.ASSETS.fetch(new Request(new URL(p, url), request));
-      if (!res.ok) return withHeaders(res);
+    // páginas e arquivos do site (embutidos no Worker)
+    if (request.method !== 'GET' && request.method !== 'HEAD') return withHeaders(new Response('Método não permitido', { status: 405 }));
+    const name = p === '/' ? '/index.html' : p === '/admin' ? '/admin.html' : p;
+    const f = FILES[name];
+    if (!f || p === '/index.html' || p === '/admin.html') return withHeaders(new Response('Página não encontrada', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
+    if (name.endsWith('.html')) {
+      // CSS/JS ganham a "impressão digital" da versão publicada (o celular guarda e só baixa de novo quando muda)
       const v = (env.CF_VERSION_METADATA?.id || 'dev').slice(0, 10);
-      const html = (await res.text()).replace(/(src|href)="(\/[\w.-]+\.(?:js|css|svg))"/g, (m, a, u) => u === '/sw.js' ? m : `${a}="${u}?v=${v}"`);
-      return withHeaders(new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }), { 'Cache-Control': 'no-cache' });
+      const html = new TextDecoder().decode(f.body).replace(/(src|href)="(\/[\w.-]+\.(?:js|css|svg))"/g, (m, a, u) => u === '/sw.js' ? m : `${a}="${u}?v=${v}"`);
+      return withHeaders(new Response(request.method === 'HEAD' ? null : html, { headers: { 'Content-Type': f.type } }), { 'Cache-Control': 'no-cache' });
     }
-    const res = await env.ASSETS.fetch(request);
-    if (url.searchParams.has('v') && res.ok) return withHeaders(res, { 'Cache-Control': 'public, max-age=31536000, immutable' });
-    if (/^\/(fonts|icons)\//.test(p) && res.ok) return withHeaders(res, { 'Cache-Control': 'public, max-age=2592000' });
-    return withHeaders(res, res.ok ? { 'Cache-Control': 'no-cache' } : {});
+    const cache = url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : /^\/(fonts|icons)\//.test(p) ? 'public, max-age=2592000' : 'no-cache';
+    if (request.headers.get('If-None-Match') === f.etag) return withHeaders(new Response(null, { status: 304, headers: { ETag: f.etag } }), { 'Cache-Control': cache });
+    return withHeaders(new Response(request.method === 'HEAD' ? null : f.body, { headers: { 'Content-Type': f.type, ETag: f.etag } }), { 'Cache-Control': cache });
   },
 };

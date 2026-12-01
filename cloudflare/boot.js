@@ -7,7 +7,7 @@ module.exports = function boot(ctx, env) {
   globalThis.__giroDurable = { sql: ctx.storage.sql, storage: ctx.storage, env };
   // variáveis e segredos (wrangler secret put ...) como process.env, igual à versão Node
   for (const [k, v] of Object.entries(env)) if (typeof v === 'string' && process.env[k] === undefined) process.env[k] = v;
-  if (!process.env.NODE_ENV) process.env.NODE_ENV = 'production';
+  // (o modo "produção" é definido pelo próprio wrangler ao publicar)
   if (process.env.RESET_2FA === 'sim') resetAdmin2fa();
 
   if (!loaded) {
