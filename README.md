@@ -76,6 +76,13 @@ Com a loja ligada (admin → **💰 Loja**), aparece um botão **+** ao lado do 
 
 **Segurança da loja:** a chave do Mercado Pago fica só no servidor; todo aviso de pagamento tem a assinatura conferida e o pagamento é sempre **reconsultado na API** (valor, código do pedido e situação) antes de liberar coins; cada pedido só libera coins uma vez; no máximo 3 pedidos em aberto por conta. Opcionalmente, compras geram comissão no modo % dos afiliados.
 
+## Bônus
+
+Na aba **Bônus** do admin:
+
+- **Boas-vindas:** coins que cada jogador novo ganha. A tela de entrada mostra "Cadastre-se e ganhe X coins". Libere **quando você aprovar a conta** (recomendado, evita contas falsas) ou **na hora do cadastro**. Cada conta recebe uma única vez.
+- **Caixas de presente surpresa:** uma caixa animada aparece no canto da tela do jogador; ao tocar, ela abre e os coins caem no saldo. Você define mínimo e máximo de coins por caixa, chance de aparecer, de quanto em quanto tempo sortear, máximo por jogador por dia, orçamento diário total e em quanto tempo a caixa some. O sorteio é feito no servidor, só contas aprovadas recebem, e recarregar a página não aumenta a chance.
+
 ## Anúncios (popup)
 
 No admin, aba **Anúncios**, crie popups que aparecem ao entrar no site, a cada recarga da página e logo depois do login.

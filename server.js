@@ -12,6 +12,7 @@ const af = require('./antifraud');
 const aff = require('./affiliates');
 const shop = require('./shop');
 const ann = require('./announcements');
+const bonus = require('./bonus');
 const mp = require('./mercadopago');
 
 const PORT = process.env.PORT || 3000;
@@ -194,6 +195,7 @@ app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
   const id = Number(r.lastInsertRowid);
   af.touchDevice(id, req);
   af.logEvent('register', { req, userId: id });
+  bonus.onRegister(id, req);
   sign({ id, role: 'user' }, res, 'session', 24 * 7);
   res.json({ ok: true });
 });
@@ -220,8 +222,17 @@ app.get('/api/me', requireUser, (req, res) => {
   const spins = db.prepare('SELECT id, code, prize_name, is_loss, delivered, created_at FROM spins WHERE user_id = ? ORDER BY id DESC LIMIT 20')
     .all(req.user.id)
     .map(s => ({ ...s, code: spinCode(s), redeem: !s.delivered ? redeemFor(req.user, s) : null }));
-  res.json({ user: publicUser(req.user), spins });
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ user: publicUser(fresh), spins, welcome: bonus.welcomeStatus(fresh) });
 });
+
+// caixas de presente
+const bonusRoute = fn => (req, res) => {
+  try { res.json(fn(req)); }
+  catch (e) { if (!e.status) console.error(e); res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro inesperado.' }); }
+};
+app.get('/api/gift', af.limit('gift_check', 30, 60_000), requireUser, bonusRoute(req => bonus.check(req.user, req)));
+app.post('/api/gift/:id/claim', af.limit('gift_claim', 20, 60_000), requireUser, bonusRoute(req => bonus.claim(req.user, Number(req.params.id), req)));
 
 // Últimos ganhadores (nome abreviado) para o letreiro da página
 app.get('/api/winners', (req, res) => {
@@ -244,7 +255,11 @@ app.get('/api/announcements', (req, res) => {
   res.json(ann.forViewer(!!u && !u.blocked));
 });
 
-app.get('/api/config', (req, res) => res.json({ siteName: SITE_NAME, platformId: pidRequired(), shop: shop.getConfig().enabled }));
+app.get('/api/config', (req, res) => {
+  const b = bonus.getConfig();
+  res.json({ siteName: SITE_NAME, platformId: pidRequired(), shop: shop.getConfig().enabled,
+    welcome: b.welcomeAmount ? { amount: b.welcomeAmount, onApproval: b.welcomeMode === 'on_approval' } : null });
+});
 
 // ---------- loja de tokens ----------
 const shopRoute = fn => async (req, res) => {
@@ -429,7 +444,7 @@ app.patch('/api/admin/users/:id', (req, res) => {
   if (verified !== undefined) {
     tx(() => {
       db.prepare('UPDATE users SET verified = ? WHERE id = ?').run(verified ? 1 : 0, user.id);
-      if (verified && !user.verified) referral = aff.onVerified(user.id, req);
+      if (verified && !user.verified) { referral = aff.onVerified(user.id, req); bonus.onApproved(user.id, req); }
     });
   }
   if (blocked !== undefined) {
@@ -489,6 +504,13 @@ app.post('/api/admin/shop/orders/:id/sync', async (req, res) => {
   catch (e) { res.status(502).json({ error: e.message }); }
 });
 
+// bônus
+app.get('/api/admin/bonus', (req, res) => res.json(bonus.adminOverview()));
+app.put('/api/admin/bonus', (req, res) => {
+  try { res.json(bonus.setConfig(req.body || {})); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
 // anúncios (popup)
 const annRoute = fn => (req, res) => {
   try { res.json(fn(req)); }
@@ -521,7 +543,7 @@ app.post('/api/admin/affiliates/:id/review', (req, res) => {
 // antifraude
 app.get('/api/admin/fraud', (req, res) => {
   const events = db.prepare(`SELECT e.*, u.name, u.email FROM security_events e LEFT JOIN users u ON u.id = e.user_id
-    WHERE e.type NOT IN ('register', 'admin_login') ORDER BY e.id DESC LIMIT 150`).all();
+    WHERE e.type NOT IN ('register', 'admin_login', 'gift_claimed', 'welcome_bonus', 'purchase_created') ORDER BY e.id DESC LIMIT 150`).all();
   res.json({ groups: af.linkedGroups(), events, config: af.CFG });
 });
 

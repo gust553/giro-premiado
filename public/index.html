@@ -24,6 +24,22 @@
     <circle cx="30" cy="25" r="11" fill="url(#p-gem)" stroke="#fff3cf" stroke-opacity=".8" stroke-width="2"/>
     <ellipse cx="26" cy="21" rx="3.5" ry="2.3" fill="#fff" opacity=".7"/>
   </symbol>
+  <linearGradient id="gb-box" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset=".55" stop-color="#7c3aed"/><stop offset="1" stop-color="#4c1d95"/></linearGradient>
+  <linearGradient id="gb-lid" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#5b21b6"/></linearGradient>
+  <linearGradient id="gb-rib" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c98a1f"/><stop offset=".45" stop-color="#ffe7a8"/><stop offset="1" stop-color="#d49a2e"/></linearGradient>
+  <symbol id="i-giftbody" viewBox="0 0 120 120">
+    <rect x="20" y="52" width="80" height="58" rx="7" fill="url(#gb-box)"/>
+    <rect x="20" y="52" width="80" height="10" fill="#000" opacity=".18"/>
+    <rect x="52" y="52" width="16" height="58" fill="url(#gb-rib)"/>
+    <rect x="26" y="66" width="8" height="34" rx="4" fill="#fff" opacity=".18"/>
+  </symbol>
+  <symbol id="i-giftlid" viewBox="0 0 120 120">
+    <path d="M60 38c-6-12-22-20-29-12-5 6 2 14 29 12zM60 38c6-12 22-20 29-12 5 6-2 14-29 12z" fill="url(#gb-rib)" stroke="#8a560c" stroke-opacity=".4"/>
+    <rect x="14" y="36" width="92" height="20" rx="6" fill="url(#gb-lid)"/>
+    <rect x="50" y="36" width="20" height="20" fill="url(#gb-rib)"/>
+    <rect x="18" y="39" width="30" height="4" rx="2" fill="#fff" opacity=".35"/>
+  </symbol>
+  <symbol id="i-giftbox" viewBox="0 0 120 120"><use href="#i-giftbody"/><use href="#i-giftlid"/></symbol>
   <symbol id="i-logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="url(#g-gold)" stroke-width="2.5"/><path d="M16 16 16 4.5A11.5 11.5 0 0 1 26 10.3Z" fill="url(#g-gold)"/><path d="M16 16 26 21.7A11.5 11.5 0 0 1 16 27.5Z" fill="url(#g-gold)" opacity=".75"/><path d="M16 16 6 21.7A11.5 11.5 0 0 1 6 10.3Z" fill="url(#g-gold)" opacity=".5"/><circle cx="16" cy="16" r="3.2" fill="#07070b" stroke="url(#g-gold)" stroke-width="1.6"/></symbol>
   <linearGradient id="c-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c8"/><stop offset=".35" stop-color="#e9b54f"/><stop offset=".7" stop-color="#9a6411"/><stop offset="1" stop-color="#f6d27e"/></linearGradient>
   <radialGradient id="c-face" cx=".36" cy=".3" r=".85"><stop offset="0" stop-color="#fff0bd"/><stop offset=".5" stop-color="#f2c46d"/><stop offset="1" stop-color="#c98a1f"/></radialGradient>
@@ -94,6 +110,7 @@
 <section id="authView" class="hero hidden">
   <div class="hero-copy">
     <span class="eyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Prêmios reais toda semana</span>
+    <div class="welcome-pill hidden" id="welcomePill"><svg class="coin"><use href="#i-coin"/></svg><span>Cadastre-se e ganhe <b id="welcomeAmt"></b> de bônus</span></div>
     <h1 class="hero-title">Gire a roleta.<br><span class="gold-text">Ganhe prêmios.</span></h1>
     <p class="hero-sub">Crie sua conta em segundos, receba seus coins e descubra o que a sorte reservou para você.</p>
   </div>
@@ -123,6 +140,7 @@
       <button class="btn primary block lg">Entrar e girar</button>
     </form>
     <form id="registerForm" class="form hidden">
+      <div id="welcomeNote" class="welcome-note hidden"><svg class="i"><use href="#i-gift"/></svg><span id="welcomeNoteText"></span></div>
       <div id="refBanner" class="ref-banner hidden"><svg class="i"><use href="#i-users"/></svg><span>Você foi convidado por <b id="refName"></b></span></div>
       <div class="field"><label for="rName">Nome completo</label><input id="rName" name="name" required maxlength="80" autocomplete="name" placeholder="Seu nome"></div>
       <div class="field"><label for="rEmail">E-mail</label><input id="rEmail" name="email" type="email" required autocomplete="email" placeholder="voce@email.com"></div>
@@ -169,7 +187,7 @@
 
     <div class="card notice-card hidden" id="verifyBox">
       <svg class="i"><use href="#i-clock"/></svg>
-      <p>Sua conta está em análise. Assim que for aprovada, você poderá receber coins.<span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar.</span></p>
+      <p>Sua conta está em análise. Assim que for aprovada, você poderá receber coins.<span id="verifyBonus" class="hidden"></span><span id="verifyShop" class="hidden"> Enquanto isso, você já pode comprar.</span></p>
     </div>
 
     <div class="card aff-card hidden" id="affCard">
@@ -212,6 +230,31 @@
 </footer>
 
 <div id="toast" class="toast hidden" role="status"></div>
+
+<!-- Caixa de presente (aparece de surpresa) -->
+<button id="giftFloat" class="gift-float hidden" aria-label="Abrir caixa de presente">
+  <span class="gift-glow"></span>
+  <svg class="gift-svg" viewBox="0 0 120 120"><use href="#i-giftbox"/></svg>
+  <span class="gift-tag">Abra!</span>
+  <span class="gift-timer" id="giftTimer"></span>
+</button>
+<div id="giftModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Caixa de presente">
+  <div class="gift-stage">
+    <div class="gift-rays"></div>
+    <svg class="gift-big" id="giftBig" viewBox="0 0 120 120" aria-hidden="true">
+      <g class="gift-body"><use href="#i-giftbody"/></g>
+      <g class="gift-lid"><use href="#i-giftlid"/></g>
+    </svg>
+    <div class="gift-coins" id="giftCoins"></div>
+    <div class="gift-reveal hidden" id="giftReveal">
+      <div class="res-kicker">CAIXA DE PRESENTE</div>
+      <h2 class="win-title" id="giftAmount"></h2>
+      <p class="muted">Os coins já estão no seu saldo. Boa sorte na roleta!</p>
+      <button class="btn primary block lg" id="giftDone">Girar agora</button>
+      <button class="btn ghost block" id="giftClose">Fechar</button>
+    </div>
+  </div>
+</div>
 
 <!-- Loja de coins -->
 <div id="shopModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Comprar coins">

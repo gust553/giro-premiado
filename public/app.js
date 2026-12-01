@@ -1,6 +1,7 @@
 const $ = s => document.querySelector(s);
 let me = null;
 let shopOn = false;
+let welcomeCfg = null;
 let lastRedeem = null;
 
 const wheel = new Wheel($('#wheel'), {
@@ -64,6 +65,7 @@ function bindForm(form, url) {
       if (form.id === 'registerForm') { store.del('ref'); refMemory = null; }
       await load();
       showAnnouncements();
+      setTimeout(checkGift, 4000);
     } catch (err) { $('#authMsg').textContent = err.message; }
     btn.disabled = false;
   };
@@ -75,7 +77,7 @@ const stampForm = () => { if (!$('#registerForm').ts.value) $('#registerForm').t
 $('#registerForm').addEventListener('focusin', stampForm);
 document.querySelector('[data-tab=register]').addEventListener('click', stampForm);
 
-$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; show(); };
+$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; giftNow = null; paintGift(); show(); };
 
 // ---------- convite (afiliados) ----------
 const store = {
@@ -166,6 +168,7 @@ async function load() {
   try {
     const data = await api('/api/me');
     me = data.user;
+    me.welcome = data.welcome;
     renderHistory(data.spins);
   } catch { me = null; }
   if (me) loadAffiliate();
@@ -208,6 +211,7 @@ function show() {
   $('#buyBtn').classList.toggle('hidden', !shopOn);
   $('#balanceBtn').classList.toggle('shop-on', shopOn);
   $('#verifyShop').classList.toggle('hidden', !shopOn);
+  paintWelcomeStatus();
   $('#buyBtn2').classList.toggle('hidden', !shopOn);
   const buyMode = shopOn && me.tokens < 1 && !wheel.spinning;
   $('#spinLabel').textContent = buyMode ? 'COMPRAR COINS' : 'GIRAR AGORA';
@@ -543,17 +547,96 @@ function annAction(action) {
 $('#annNext').onclick = annNext;
 $('#annClose').onclick = closeAnnouncements;
 
+// ---------- bônus de boas-vindas ----------
+function paintWelcomeOffer() {
+  const w = welcomeCfg;
+  $('#welcomePill').classList.toggle('hidden', !w);
+  $('#welcomeNote').classList.toggle('hidden', !w);
+  if (!w) return;
+  $('#welcomeAmt').textContent = `${w.amount} coins`;
+  $('#welcomeNoteText').innerHTML = `Crie sua conta e ganhe <b>${w.amount} coins</b> de bônus` + (w.onApproval ? ' assim que ela for aprovada.' : '!');
+}
+function paintWelcomeStatus() {
+  const w = me?.welcome;
+  $('#verifyBonus').classList.toggle('hidden', !(w && w.status === 'pending'));
+  if (w && w.status === 'pending') $('#verifyBonus').textContent = ` Seu bônus de ${w.amount} coins será liberado na aprovação.`;
+  // comemora uma vez quando o bônus é creditado
+  const key = 'welcome_seen_' + me?.id;
+  if (w && w.status === 'given' && !store.get(key)) {
+    store.set(key, '1');
+    setTimeout(() => { toast(`Bônus de boas-vindas: +${w.amount} coins na sua conta!`, 'gift'); Sfx.win(); confetti(3000); }, 600);
+  }
+}
+
+// ---------- caixa de presente ----------
+let giftNow = null, giftTimerId = null;
+async function checkGift() {
+  if (!me || document.visibilityState !== 'visible' || !$('#giftModal').classList.contains('hidden')) return;
+  try {
+    const r = await api('/api/gift');
+    giftNow = r.gift;
+  } catch { giftNow = null; }
+  paintGift();
+}
+function paintGift() {
+  const show = !!giftNow && !!me;
+  const el = $('#giftFloat');
+  if (show && el.classList.contains('hidden')) { el.classList.remove('hidden'); Sfx.init(); Sfx.start(); }
+  if (!show) el.classList.add('hidden');
+  clearInterval(giftTimerId);
+  if (!show) return;
+  const end = new Date(giftNow.expires_at.replace(' ', 'T') + 'Z').getTime();
+  const tick = () => {
+    const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+    $('#giftTimer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (!s) { giftNow = null; paintGift(); }
+  };
+  tick(); giftTimerId = setInterval(tick, 1000);
+}
+async function openGift() {
+  if (!giftNow) return;
+  const id = giftNow.id;
+  giftNow = null; paintGift();
+  const big = $('#giftBig');
+  big.classList.remove('open'); big.classList.add('shake');
+  $('#giftReveal').classList.add('hidden'); $('#giftCoins').innerHTML = '';
+  $('#giftModal').classList.remove('hidden');
+  Sfx.init(); Sfx.start();
+  let r;
+  try { [r] = await Promise.all([api(`/api/gift/${id}/claim`, { method: 'POST' }), new Promise(ok => setTimeout(ok, 1100))]); }
+  catch (err) { $('#giftModal').classList.add('hidden'); return toast(err.message, 'info'); }
+  big.classList.remove('shake'); big.classList.add('open');
+  // coins saltando da caixa
+  $('#giftCoins').innerHTML = Array.from({ length: 14 }, (_, i) => {
+    const x = Math.round((Math.random() - .5) * 320), y = -Math.round(120 + Math.random() * 160), d = (i * 0.03).toFixed(2);
+    return `<svg class="gift-coin" style="--x:${x}px;--y:${y}px;animation-delay:${d}s"><use href="#i-coin"/></svg>`;
+  }).join('');
+  Sfx.win(); confetti(3500);
+  setTimeout(() => {
+    $('#giftAmount').textContent = `+${r.amount} ${r.amount === 1 ? 'coin' : 'coins'}!`;
+    $('#giftReveal').classList.remove('hidden');
+  }, 650);
+  me.tokens = r.tokens; show();
+}
+$('#giftFloat').onclick = openGift;
+$('#giftClose').onclick = () => $('#giftModal').classList.add('hidden');
+$('#giftDone').onclick = () => { $('#giftModal').classList.add('hidden'); spin(); };
+// procura caixa ao entrar e de tempos em tempos (o servidor decide se aparece)
+setInterval(checkGift, 120000);
+
 // mostra o campo "ID da plataforma" só quando ativado no admin
 async function loadConfig() {
   try {
     const c = await api('/api/config');
     $('#pidField').classList.toggle('hidden', !c.platformId);
     shopOn = !!c.shop;
+    welcomeCfg = c.welcome;
+    paintWelcomeOffer();
     if (me) show();
     $('#registerForm').platform_id.required = c.platformId;
   } catch {}
 }
 
 loadConfig();
-load().then(captureRef).then(showAnnouncements);
+load().then(captureRef).then(showAnnouncements).then(() => setTimeout(checkGift, 4000));
 loadWinners();

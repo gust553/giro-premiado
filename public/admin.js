@@ -62,7 +62,7 @@ $('#logoutAllBtn').onclick = async () => {
 document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
-  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements })[b.dataset.tab]();
+  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements, bonus: loadBonus })[b.dataset.tab]();
 });
 
 async function loadStats() {
@@ -263,6 +263,7 @@ const EVENT_NAMES = {
   account_locked: ['Conta travada', 'bad'], duplicate_platform_id: ['ID da plataforma repetido', 'bad'],
   rate_limited: ['⏱Excesso de tentativas', 'wait'], admin_login_failed: ['Senha do admin errada', 'bad'],
   admin_2fa_failed: ['Código 2FA do admin errado', 'bad'], admin_2fa_enabled: ['2FA do admin ativado', 'ok'],
+  welcome_bonus: ['Bônus de boas-vindas pago', 'ok'], gift_claimed: ['Caixa de presente aberta', 'ok'],
   purchase_paid: ['Compra paga', 'ok'], purchase_rejected: ['Compra recusada', 'bad'], purchase_mismatch: ['Pagamento não confere', 'bad'],
   mp_webhook_invalid: ['Aviso falso do Mercado Pago', 'bad'],
   admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
@@ -711,6 +712,38 @@ $('#annSave').onclick = async () => {
     $('#annMsg').className = 'msg ok'; $('#annMsg').textContent = saved.active ? 'Salvo! O anúncio já está aparecendo.' : 'Salvo (desligado).';
     loadAnnouncements();
   } catch (err) { $('#annMsg').className = 'msg err'; $('#annMsg').textContent = err.message; }
+};
+
+// ---------- bônus ----------
+const GIFT_FIELDS = ['giftMin', 'giftMax', 'giftChance', 'giftEveryMin', 'giftPerDay', 'giftBudget', 'giftExpireMin'];
+async function loadBonus() {
+  const d = await api('/api/admin/bonus'), c = d.config, f = $('#bonusForm'), st = d.stats;
+  f.welcomeAmount.value = c.welcomeAmount; f.welcomeMode.value = c.welcomeMode; f.giftEnabled.checked = c.giftEnabled;
+  GIFT_FIELDS.forEach(k => f[k].value = c[k]);
+  paintGiftEstimate();
+  $('#bonusStats').innerHTML = [['Caixas hoje', st.giftsToday], ['Abertas hoje', st.claimedToday], ['Coins em caixas hoje', st.coinsToday],
+    ['Orçamento restante hoje', st.budgetLeft], ['Boas-vindas pagos (coins)', st.welcomeGiven], ['Boas-vindas aguardando aprovação', st.welcomePending]]
+    .map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  const ST = { pending: ['esperando abrir', 'wait'], claimed: ['aberta', 'ok'], expired: ['expirou', 'bad'] };
+  $('#giftRecent').innerHTML = d.recent.map(g => { const [t, c2] = ST[g.status] || [g.status, 'wait'];
+    return `<tr><td>${fmtDate(g.created_at)}</td><td>${esc(g.name)}<br><small class="hint">${esc(g.email)}</small></td><td><b>${g.amount}</b></td><td><span class="badge ${c2}">${t}</span></td></tr>`; }).join('')
+    || '<tr><td colspan="4" class="hint">Nenhuma caixa ainda.</td></tr>';
+}
+// estimativa para ajudar a calibrar
+function paintGiftEstimate() {
+  const f = $('#bonusForm'), v = k => Number(f[k].value) || 0;
+  const avg = (v('giftMin') + v('giftMax')) / 2, perHour = 60 / Math.max(5, v('giftEveryMin')) * v('giftChance') / 100;
+  $('#giftEstimate').innerHTML = `Na média, um jogador ativo ganha uma caixa a cada <b>${perHour ? (60 / perHour).toFixed(0) : '—'} minutos</b> de site aberto ` +
+    `(até ${v('giftPerDay')} por dia), com <b>${avg.toFixed(1).replace('.0', '').replace('.', ',')} coins</b> em média. ` +
+    `No total, as caixas nunca passam de <b>${v('giftBudget')} coins por dia</b>.`;
+}
+$('#bonusForm').addEventListener('input', paintGiftEstimate);
+$('#bonusForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, body = { welcomeAmount: f.welcomeAmount.value, welcomeMode: f.welcomeMode.value, giftEnabled: f.giftEnabled.checked };
+  GIFT_FIELDS.forEach(k => body[k] = f[k].value);
+  try { await api('/api/admin/bonus', { method: 'PUT', body }); $('#bonusMsg').className = 'msg ok'; $('#bonusMsg').textContent = '  Salvo!'; loadBonus(); }
+  catch (err) { $('#bonusMsg').className = 'msg err'; $('#bonusMsg').textContent = '  ' + err.message; }
 };
 
 async function init() {

@@ -58,6 +58,7 @@
     <button data-tab="shop">Loja de coins <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
+    <button data-tab="bonus">Bônus</button>
     <button data-tab="ads">Anúncios</button>
     <button data-tab="redeem">Resgate do prêmio</button>
     <button data-tab="signup">Configurações</button>
@@ -218,6 +219,49 @@
         <button class="btn primary" style="margin-top:14px">Salvar</button>
         <span id="shopMsg" class="msg"></span>
       </form>
+    </div>
+  </section>
+
+  <!-- Bônus -->
+  <section data-panel="bonus" class="hidden">
+    <div class="stats" id="bonusStats"></div>
+    <form id="bonusForm">
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="margin-top:0">Bônus de boas-vindas</h3>
+        <p class="hint" style="margin-top:4px">Coins que cada jogador novo ganha ao se cadastrar. A tela de cadastro mostra "Cadastre-se e ganhe X coins". Use 0 para desligar.</p>
+        <div class="grid-form">
+          <div><label>Coins de boas-vindas</label><input name="welcomeAmount" type="number" min="0" max="10000"></div>
+          <div><label>Quando liberar</label><select name="welcomeMode">
+            <option value="on_approval">Quando eu aprovar a conta (recomendado)</option>
+            <option value="immediate">Na hora do cadastro</option></select></div>
+        </div>
+        <p class="hint">"Quando eu aprovar" evita que golpistas criem várias contas só para pegar o bônus.</p>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="margin-top:0">Caixas de presente surpresa</h3>
+        <p class="hint" style="margin-top:4px">Uma caixa animada aparece de surpresa na tela do jogador. Ele toca, ela abre e os coins caem no saldo. O sorteio é feito no servidor e só contas aprovadas recebem.</p>
+        <label class="check"><input type="checkbox" name="giftEnabled"> <b>Caixas ligadas</b></label>
+        <div class="grid-form">
+          <div><label>Mínimo de coins por caixa</label><input name="giftMin" type="number" min="1"></div>
+          <div><label>Máximo de coins por caixa</label><input name="giftMax" type="number" min="1"></div>
+          <div><label>Chance de aparecer (%)</label><input name="giftChance" type="number" min="1" max="100"></div>
+          <div><label>Sortear a cada (minutos)</label><input name="giftEveryMin" type="number" min="5"></div>
+          <div><label>Máximo por jogador por dia</label><input name="giftPerDay" type="number" min="1"></div>
+          <div><label>Orçamento diário (coins, todos os jogadores)</label><input name="giftBudget" type="number" min="1"></div>
+          <div><label>Caixa some depois de (minutos)</label><input name="giftExpireMin" type="number" min="1"></div>
+        </div>
+        <p class="hint" id="giftEstimate"></p>
+      </div>
+      <div class="row"><button class="btn primary">Salvar bônus</button><span id="bonusMsg" class="msg"></span></div>
+    </form>
+
+    <div class="card" style="margin-top:16px">
+      <h3 style="margin-top:0">Últimas caixas</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Quando</th><th>Jogador</th><th>Coins</th><th>Situação</th></tr></thead>
+        <tbody id="giftRecent"></tbody>
+      </table></div>
     </div>
   </section>
 
