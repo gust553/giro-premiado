@@ -128,19 +128,44 @@ function onTokensGranted(userId, amount) {
 // ---------- visão do jogador ----------
 function firstName(n) { const p = n.trim().split(/\s+/); return p[0] + (p.length > 1 ? ' ' + p[p.length - 1][0] + '.' : ''); }
 
+// rede de convites: nível 1 = todos que o jogador convidou; níveis 2 a 6 = convites validados de quem já foi validado
+// (é a mesma corrente que rende % ao jogador). Uma consulta só, sem listas enormes de parâmetros.
+function network(userId) {
+  return db.prepare(`WITH RECURSIVE net(id, lvl) AS (
+      SELECT id, 1 FROM users WHERE referred_by = ?
+      UNION ALL
+      SELECT u.id, n.lvl + 1 FROM net n JOIN users p ON p.id = n.id JOIN users u ON u.referred_by = n.id
+      WHERE n.lvl < ${MAX_LEVELS} AND p.ref_status = 'counted' AND u.ref_status = 'counted')
+    SELECT n.lvl, u.id, u.name, u.email, u.ref_status, u.created_at,
+      (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'paid') AS orders,
+      (SELECT COALESCE(SUM(o.amount_cents), 0) FROM orders o WHERE o.user_id = u.id AND o.status = 'paid') AS spent_cents,
+      (SELECT COALESCE(SUM(r.amount), 0) FROM ref_rewards r WHERE r.user_id = ? AND r.from_user_id = u.id) AS earned
+    FROM net n JOIN users u ON u.id = n.id
+    ORDER BY n.lvl, spent_cents DESC, u.id DESC`).all(userId, userId);
+}
+
+const LIST_MAX = 100;   // pessoas listadas por nível (os totais contam todas)
 function userSummary(user) {
   const cfg = getConfig();
-  const direct = db.prepare('SELECT name, ref_status, created_at FROM users WHERE referred_by = ? ORDER BY id DESC LIMIT 50').all(user.id);
-  // quantas pessoas em cada nível da rede (só convites validados)
-  const levelCounts = [];
-  let ids = [user.id];
-  for (let l = 1; l <= MAX_LEVELS && ids.length; l++) {
-    const rows = db.prepare(`SELECT id FROM users WHERE ref_status = 'counted' AND referred_by IN (${ids.map(() => '?').join(',')})`).all(...ids);
-    levelCounts.push(rows.length);
-    ids = rows.map(r => r.id);
-  }
-  while (levelCounts.length < MAX_LEVELS) levelCounts.push(0);
+  const rows = network(user.id);
+  const r2 = v => Math.round(v * 100) / 100;
+  const levels = Array.from({ length: MAX_LEVELS }, (_, i) => {
+    const all = rows.filter(r => r.lvl === i + 1);
+    const valid = all.filter(r => r.ref_status === 'counted');
+    return {
+      level: i + 1,
+      pct: cfg.levels[i] || 0,
+      people: valid.length,                                   // convites validados (os que rendem)
+      total: all.length,                                      // no nível 1 inclui os que ainda estão em análise
+      buyers: all.filter(r => r.orders > 0).length,
+      spent_cents: all.reduce((t, r) => t + r.spent_cents, 0),
+      earned: r2(all.reduce((t, r) => t + r.earned, 0)),
+      members: all.slice(0, LIST_MAX).map(r => ({ name: firstName(r.name), status: r.ref_status, created_at: r.created_at,
+        orders: r.orders, spent_cents: r.spent_cents, earned: r2(r.earned) })),
+    };
+  });
   const rewards = db.prepare('SELECT id, mode, level, amount, created_at FROM ref_rewards WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(user.id);
+  const d = levels[0];
   return {
     mode: cfg.mode,
     code: user.ref_code,
@@ -149,14 +174,33 @@ function userSummary(user) {
     progress: user.ref_progress,
     cycles: user.ref_cycles,
     balance: user.ref_balance,
-    earned: Math.round(user.ref_earned * 100) / 100,
-    levelCounts,
-    invited: direct.map(d => ({ name: firstName(d.name), status: d.ref_status, created_at: d.created_at })),
+    earned: r2(user.ref_earned),
+    levelCounts: levels.map(l => l.people),
+    network: levels,
+    stats: { invited: d.total, counted: d.people, buyers: d.buyers, spent_cents: d.spent_cents,
+      networkPeople: levels.reduce((t, l) => t + (l.level === 1 ? l.total : l.people), 0),
+      networkBuyers: levels.reduce((t, l) => t + l.buyers, 0),
+      networkSpent_cents: levels.reduce((t, l) => t + l.spent_cents, 0) },
+    invited: d.members.slice(0, 50).map(m => ({ name: m.name, status: m.status, created_at: m.created_at })),
     rewards,
   };
 }
 
 // ---------- visão do admin ----------
+// rede completa de um afiliado (6 níveis), com nome e e-mail de cada pessoa e o quanto comprou
+function adminNetwork(userId) {
+  const u = db.prepare('SELECT id, name, email, ref_code, ref_earned FROM users WHERE id = ?').get(userId);
+  if (!u) return null;
+  const rows = network(userId), cfg = getConfig();
+  return { user: u, levels: Array.from({ length: MAX_LEVELS }, (_, i) => {
+    const all = rows.filter(r => r.lvl === i + 1);
+    return { level: i + 1, pct: cfg.levels[i] || 0, people: all.filter(r => r.ref_status === 'counted').length, total: all.length,
+      buyers: all.filter(r => r.orders > 0).length, spent_cents: all.reduce((t, r) => t + r.spent_cents, 0),
+      earned: Math.round(all.reduce((t, r) => t + r.earned, 0) * 100) / 100,
+      members: all.slice(0, 300).map(r => ({ name: r.name, email: r.email, status: r.ref_status, orders: r.orders, spent_cents: r.spent_cents })) };
+  }) };
+}
+
 function adminOverview() {
   return {
     config: getConfig(),
@@ -170,10 +214,12 @@ function adminOverview() {
       FROM users u JOIN users r ON r.id = u.referred_by WHERE u.ref_status = 'review' ORDER BY u.id DESC`).all(),
     top: db.prepare(`SELECT u.id, u.name, u.email, u.ref_code, u.ref_progress, u.ref_cycles, u.ref_earned,
         (SELECT COUNT(*) FROM users c WHERE c.referred_by = u.id) AS invited,
-        (SELECT COUNT(*) FROM users c WHERE c.referred_by = u.id AND c.ref_status = 'counted') AS counted
+        (SELECT COUNT(*) FROM users c WHERE c.referred_by = u.id AND c.ref_status = 'counted') AS counted,
+        (SELECT COUNT(DISTINCT o.user_id) FROM orders o JOIN users c ON c.id = o.user_id WHERE c.referred_by = u.id AND o.status = 'paid') AS buyers,
+        (SELECT COALESCE(SUM(o.amount_cents), 0) FROM orders o JOIN users c ON c.id = o.user_id WHERE c.referred_by = u.id AND o.status = 'paid') AS spent_cents
       FROM users u WHERE EXISTS (SELECT 1 FROM users c WHERE c.referred_by = u.id)
       ORDER BY counted DESC, invited DESC LIMIT 50`).all(),
   };
 }
 
-module.exports = { getConfig, setConfig, newRefCode, findByCode, onVerified, onTokensGranted, review, userSummary, adminOverview, firstName, MAX_LEVELS, BAR_STEPS };
+module.exports = { network, adminNetwork, getConfig, setConfig, newRefCode, findByCode, onVerified, onTokensGranted, review, userSummary, adminOverview, firstName, MAX_LEVELS, BAR_STEPS };

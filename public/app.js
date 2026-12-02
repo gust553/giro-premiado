@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-let me = null;
+let me = null, affData = null;
 let shopOn = false;
 let welcomeCfg = null;
 let lastRedeem = null;
@@ -102,7 +102,7 @@ $('#codeRedeemForm').onsubmit = async e => {
 };
 $('#codeSpin').onclick = () => { $('#codeModal').classList.add('hidden'); spin(); };
 $('#mLogout').onclick = () => { toggleMenu(false); $('#logoutBtn').click(); };   // no celular o "Sair" fica no menu
-$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; giftNow = null; paintGift(); show(); paintMenu(); };
+$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); me = null; affData = null; giftNow = null; paintGift(); $('#invModal').classList.add('hidden'); show(); paintMenu(); };
 
 // ---------- convite (afiliados) ----------
 const store = {
@@ -141,7 +141,9 @@ const STATUS = { pending: ['aguardando aprovação', 'wait'], counted: ['valeu!'
 async function loadAffiliate() {
   let a;
   try { a = await api('/api/affiliate'); } catch { return; }
+  affData = a;
   $('#affCard').classList.toggle('hidden', a.mode === 'off');
+  $('#mInvite').classList.toggle('hidden', a.mode === 'off');
   if (a.mode === 'off') return;
 
   const link = `${location.origin}/?ref=${a.code}`;
@@ -164,8 +166,9 @@ async function loadAffiliate() {
       : 'Complete a barra para recomeçar e ganhar de novo!';
   } else {
     $('#affLead').textContent = 'Ganhe uma parte dos coins dos seus convidados e também dos convidados deles, até 6 níveis.';
-    $('#levelsBody').innerHTML = a.levels.map((p, i) => p > 0 ? `<tr><td>${i + 1}º</td><td>${String(p).replace('.', ',')}%</td><td>${a.levelCounts[i]}</td></tr>` : '').join('');
+    $('#levelsBody').innerHTML = a.levels.map((p, i) => `<tr><td>${i + 1}º</td><td>${p > 0 ? String(p).replace('.', ',') + '%' : '—'}</td><td>${a.levelCounts[i]}</td></tr>`).join('');
   }
+  if (!$('#invModal').classList.contains('hidden')) paintInvites();
   $('#affEarned').innerHTML = `Você já ganhou <b>${String(a.earned).replace('.', ',')}</b> coin(s) com convites` +
     (a.balance > 0 ? ` <span class="small">(+${a.balance.toFixed(2).replace('.', ',')} acumulando)</span>` : '');
   $('#invCount').textContent = a.invited.length;
@@ -183,10 +186,73 @@ async function loadAffiliate() {
   store.set(key, String(top));
 }
 
-$('#affCopy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('#affLink').value); } catch { $('#affLink').select(); document.execCommand('copy'); }
-  $('#affCopy').textContent = 'Copiado!'; setTimeout(() => $('#affCopy').textContent = 'Copiar', 1500);
-};
+// copiar que funciona também em navegadores de dentro de apps (Instagram, Facebook) e no iPhone
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  ta.remove(); return ok;
+}
+async function copyLink(input, btn, msgEl) {
+  const ok = await copyText(input.value);
+  if (ok) { btn.textContent = 'Copiado!'; setTimeout(() => btn.textContent = 'Copiar', 1500); toast('Link copiado! Agora é só colar e enviar.', 'check'); }
+  else { input.focus(); input.setSelectionRange(0, input.value.length); if (msgEl) msgEl.textContent = 'Seu navegador não deixou copiar sozinho: segure o dedo no link e toque em Copiar.'; }
+  return ok;
+}
+$('#affCopy').onclick = () => copyLink($('#affLink'), $('#affCopy'));
+
+// ---------- meus convites (janela completa) ----------
+const inviteLink = a => `${location.origin}/?ref=${a.code}`;
+const inviteMsg = link => `Vem jogar no Giro Premiado comigo e concorrer a prêmios! Cadastre-se pelo meu link: ${link}`;
+function paintInvites() {
+  const a = affData; if (!a) return;
+  const link = inviteLink(a), st = a.stats, pct = p => String(p).replace('.', ',') + '%', n = v => String(v).replace('.', ',');
+  $('#invLink').value = link;
+  $('#invWa').href = 'https://wa.me/?text=' + encodeURIComponent(inviteMsg(link));
+  $('#invShare').classList.toggle('hidden', !navigator.share);
+  $('#invLead').textContent = a.mode === 'percent'
+    ? 'Ganhe uma parte dos coins que seus convidados compram, e também dos convidados deles, até o 6º nível.'
+    : a.mode === 'bar' ? 'Cada amigo convidado e aprovado preenche uma casa da sua barra de presentes.' : 'O programa de convites está pausado no momento.';
+  $('#invCopyMsg').textContent = '';
+  $('#invStats').innerHTML = [
+    ['Convidados', st.invited], ['Aprovados', st.counted], ['Compraram', st.buyers], ['Total comprado', brl(st.spent_cents)],
+    ...(a.mode === 'percent' ? [['Pessoas na rede', st.networkPeople], ['Compraram na rede', st.networkBuyers], ['Comprado na rede', brl(st.networkSpent_cents)]] : []),
+    ['Seus ganhos', `${n(a.earned)} coin(s)`],
+  ].map(([k, v]) => `<div class="inv-stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  $('#invLevelsWrap').classList.toggle('hidden', a.mode !== 'percent');
+  if (a.mode === 'percent') $('#invLevels').innerHTML = a.network.map(l => `<tr>
+      <td>${l.level}º</td><td>${l.pct > 0 ? pct(l.pct) : '—'}</td><td>${l.level === 1 ? l.total : l.people}</td><td>${l.buyers}</td>
+      <td>${brl(l.spent_cents)}</td><td>${n(l.earned)}</td></tr>`).join('');
+  const opened = new Set([...document.querySelectorAll('#invPeople details')].filter(d => d.open).map(d => d.dataset.level));
+  const first = !document.querySelector('#invPeople details');
+  const levels = a.mode === 'percent' ? a.network : a.network.slice(0, 1);
+  $('#invPeople').innerHTML = levels.map(l => {
+    const shown = l.members.length, all = l.level === 1 ? l.total : l.people;
+    const body = l.members.map(m => { const [t, c] = STATUS[m.status] || ['', 'muted'];
+      return `<li><span class="title">${esc(m.name)} ${l.level === 1 ? `<span class="tag ${c}">${t}</span>` : ''}</span>
+        <span class="inv-buy">${m.orders ? `<b>${brl(m.spent_cents)}</b><small>${m.orders} ${m.orders === 1 ? 'compra' : 'compras'}${m.earned ? ` · você ganhou ${n(m.earned)}` : ''}</small>` : '<small class="muted">ainda não comprou</small>'}</span></li>`; }).join('')
+      || `<li class="empty">${l.level === 1 ? 'Ninguém ainda. Envie seu link!' : 'Ninguém neste nível ainda.'}</li>`;
+    return `<details class="disclosure inv-level" data-level="${l.level}" ${(first ? l.level === 1 : opened.has(String(l.level))) ? 'open' : ''}>
+      <summary>${levels.length > 1 ? `${l.level}º nível · ` : ''}${all} ${all === 1 ? 'pessoa' : 'pessoas'} · ${l.buyers} ${l.buyers === 1 ? 'comprou' : 'compraram'} · ${brl(l.spent_cents)}</summary>
+      <ul class="list">${body}</ul>${all > shown ? `<p class="muted small">Mostrando as ${shown} que mais compraram.</p>` : ''}</details>`;
+  }).join('');
+}
+async function openInvites() {
+  toggleMenu(false);
+  $('#invModal').classList.remove('hidden');
+  if (affData) paintInvites();
+  await loadAffiliate();
+  if (!affData || affData.mode === 'off') { $('#invModal').classList.add('hidden'); toast('O programa de convites está pausado no momento.', 'info'); return; }
+  paintInvites();
+}
+$('#mInvite').onclick = openInvites;
+$('#affMore').onclick = openInvites;
+$('#invClose').onclick = () => $('#invModal').classList.add('hidden');
+$('#invModal').addEventListener('click', e => { if (e.target.id === 'invModal') $('#invModal').classList.add('hidden'); });
+$('#invCopy').onclick = () => copyLink($('#invLink'), $('#invCopy'), $('#invCopyMsg'));
+$('#invShare').onclick = () => navigator.share({ title: 'Giro Premiado', text: inviteMsg($('#invLink').value) }).catch(() => {});
 
 // ---------- dados ----------
 async function load() {
@@ -221,6 +287,7 @@ function show() {
   $('#logoutBtn').classList.toggle('hidden', !me);
   $('#mLogout').classList.toggle('hidden', !me);
   $('#mCode').classList.toggle('hidden', !me);
+  $('#mInvite').classList.toggle('hidden', !me || !affData || affData.mode === 'off');
   $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
   document.body.classList.toggle('logged', !!me);
   if (!me) return;

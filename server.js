@@ -717,6 +717,11 @@ app.delete('/api/admin/announcements/:id', annRoute(req => { ann.remove(Number(r
 
 // afiliados
 app.get('/api/admin/affiliates', (req, res) => res.json(aff.adminOverview()));
+app.get('/api/admin/affiliates/:id/network', (req, res) => {
+  const r = aff.adminNetwork(Number(req.params.id));
+  if (!r) return res.status(404).json({ error: 'Afiliado não encontrado.' });
+  res.json(r);
+});
 app.put('/api/admin/affiliates/config', (req, res) => {
   const r = aff.setConfig(req.body || {});
   if (r.error) return res.status(400).json(r);

@@ -1028,3 +1028,29 @@ html, body { overflow-x: clip; }
 .econ-adjust { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .econ-adjust label { font-weight: 600; font-size: 14px; }
 #econPlan { margin-top: 10px; }
+
+/* ---------- meus convites ---------- */
+#affMore { margin-top: 12px; }
+.inv-sheet { max-width: 640px; }
+.inv-share { display: flex; gap: 8px; margin-top: 10px; }
+.inv-share .btn { flex: 1; }
+.inv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 14px 0 6px; }
+.inv-stat { padding: 10px 12px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); }
+.inv-stat small { display: block; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.inv-stat b { font: 700 18px var(--display); }
+.inv-h { margin: 18px 0 6px; font-size: 15px; }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.inv-levels { min-width: 480px; margin-top: 4px; }
+.inv-levels th, .inv-levels td { white-space: nowrap; }
+.inv-level { margin-top: 8px; }
+.inv-level summary { font-size: 14px; }
+.inv-level .list { margin-top: 10px; }
+.inv-level .title { white-space: normal; }
+.inv-buy { text-align: right; flex-shrink: 0; }
+.inv-buy b { display: block; color: var(--gold); font-family: var(--display); }
+.net-box { padding: 6px 2px; }
+.net-level { margin: 6px 0; }
+.net-level summary { cursor: pointer; font-size: 13px; }
+.net-list { list-style: none; margin: 8px 0 4px; padding: 0; font-size: 13px; }
+.net-list li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.net-list { max-height: 340px; overflow-y: auto; padding-right: 6px; }

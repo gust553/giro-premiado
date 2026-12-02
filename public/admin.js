@@ -533,12 +533,14 @@ async function loadAff() {
       <td>${esc(r.ref_name)}<br><small class="hint">${esc(r.ref_email)}</small></td>
       <td><div class="row"><button class="btn sm primary" data-approve="1">Aprovar</button><button class="btn sm danger" data-approve="0">Recusar</button></div></td>
     </tr>`).join('') || '<tr><td colspan="4" class="hint">Nenhum convite em análise.</td></tr>';
-  $('#topBody').innerHTML = d.top.map(t => `<tr>
+  $('#topBody').innerHTML = d.top.map(t => `<tr data-id="${t.id}">
       <td><b>${esc(t.name)}</b><br><small class="hint">${esc(t.email)}</small></td>
       <td><code>${esc(t.ref_code)}</code></td><td>${t.invited}</td><td>${t.counted}</td>
+      <td>${t.buyers}</td><td>${brl(t.spent_cents)}</td>
       <td>${t.ref_progress}/10${t.ref_cycles ? ` · ${t.ref_cycles}` : ''}</td>
-      <td>${String(Math.round(t.ref_earned * 100) / 100).replace('.', ',')}</td></tr>`).join('')
-    || '<tr><td colspan="6" class="hint">Ninguém convidou ainda.</td></tr>';
+      <td>${String(Math.round(t.ref_earned * 100) / 100).replace('.', ',')}</td>
+      <td><button class="btn sm" data-net="${t.id}">Ver rede</button></td></tr>`).join('')
+    || '<tr><td colspan="9" class="hint">Ninguém convidou ainda.</td></tr>';
   paintReviewBadge(d.stats.review);
 }
 function paintReviewBadge(n) { $('#reviewBadge').textContent = n; $('#reviewBadge').classList.toggle('hidden', !n); }
@@ -557,6 +559,24 @@ $('#affForm').onsubmit = async e => {
     $('#affMsg').className = 'msg ok'; $('#affMsg').textContent = '  Salvo!';
     loadAff();
   } catch (err) { $('#affMsg').className = 'msg err'; $('#affMsg').textContent = '  ' + err.message; }
+};
+// rede de um afiliado: os 6 níveis, quem comprou e quanto
+$('#topBody').onclick = async e => {
+  const btn = e.target.closest('[data-net]'); if (!btn) return;
+  const tr = btn.closest('tr'), open = tr.nextElementSibling?.classList.contains('net-row');
+  document.querySelectorAll('#topBody .net-row').forEach(r => r.remove());
+  if (open) return;
+  btn.disabled = true;
+  try {
+    const d = await api(`/api/admin/affiliates/${btn.dataset.net}/network`);
+    const ST = { pending: 'aguardando', counted: 'aprovado', review: 'em análise', rejected: 'recusado' };
+    const html = d.levels.map(l => `<details class="net-level" ${l.level === 1 ? 'open' : ''}><summary><b>Nível ${l.level}</b>${l.pct ? ` (${String(l.pct).replace('.', ',')}%)` : ''} ·
+        ${l.level === 1 ? l.total : l.people} pessoa(s) · ${l.buyers} comprou/compraram · ${brl(l.spent_cents)} · ${String(l.earned).replace('.', ',')} coin(s) para o afiliado</summary>
+        <ul class="net-list">${l.members.map(m => `<li><span><b>${esc(m.name)}</b> <small class="hint">${esc(m.email)}${l.level === 1 ? ' · ' + (ST[m.status] || '') : ''}</small></span>
+          <span>${m.orders ? `<b>${brl(m.spent_cents)}</b> <small class="hint">${m.orders} compra(s)</small>` : '<small class="hint">não comprou</small>'}</span></li>`).join('') || '<li class="hint">Ninguém neste nível.</li>'}</ul></details>`).join('');
+    tr.insertAdjacentHTML('afterend', `<tr class="net-row"><td colspan="9"><div class="net-box">${html}</div></td></tr>`);
+  } catch (err) { alert(err.message); }
+  btn.disabled = false;
 };
 $('#reviewBody').onclick = async e => {
   const btn = e.target.closest('button[data-approve]'); if (!btn) return;
