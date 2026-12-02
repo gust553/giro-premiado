@@ -65,7 +65,7 @@ class Wheel {
     if (this.anim) {
       const a = this.anim;
       const t = Math.min(1, (now - a.t0) / a.duration);
-      this.angle = a.from + (a.to - a.from) * easeOutQuint(t);
+      this.angle = a.from + (a.to - a.from) * easeOutCubic(t);   // freada gradual: gira visível até o fim
       if (a.onProgress) a.onProgress(t);
       if (t >= 1) { this.anim = null; this.spinning = false; this.angle = mod(this.angle, TAU); a.resolve(); }
     } else if (this.mode === 'idle') {
@@ -245,8 +245,8 @@ class Wheel {
       const jitter = (Math.random() - 0.5) * slice * 0.6;
       const target = mod(-(index * slice + slice / 2) + jitter, TAU);
       const from = this.angle;
-      let to = from - mod(from, TAU) + TAU * 8 + target;
-      if (to - from < TAU * 7) to += TAU;
+      let to = from - mod(from, TAU) + TAU * 11 + target;   // 11 voltas
+      if (to - from < TAU * 10) to += TAU;
       this.mode = 'spinning'; this.spinning = true;
       this.anim = { from, to, t0: performance.now(), duration, resolve, onProgress }; this.wake();
     });
@@ -269,6 +269,7 @@ function hexA(hex, a) {
   return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`;
 }
 function easeOutQuint(t) { return 1 - Math.pow(1 - t, 5); }
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function mod(a, m) { return ((a % m) + m) % m; }
 function shade(hex, amt) {
   const v = parseInt(hex.slice(1), 16);
@@ -392,7 +393,7 @@ const Sfx = {
     const bus = c.createGain(), lp = c.createBiquadFilter(), trem = c.createGain(), lfo = c.createOscillator(), lfoAmt = c.createGain();
     lp.type = 'lowpass'; lp.Q.value = 6; lp.frequency.setValueAtTime(180, t); lp.frequency.exponentialRampToValueAtTime(2200, end);
     bus.gain.setValueAtTime(0.0001, t); bus.gain.linearRampToValueAtTime(0.1, t + 0.3); bus.gain.linearRampToValueAtTime(0.34, end); // entra audível e cresce até o fim
-    lfo.frequency.setValueAtTime(3, t); lfo.frequency.exponentialRampToValueAtTime(13, end);   // tremor acelerando
+    lfo.frequency.setValueAtTime(12, t); lfo.frequency.exponentialRampToValueAtTime(2.5, end);   // tremor acompanha a roleta: rápido → lento
     lfoAmt.gain.value = 0.45; trem.gain.value = 0.55;
     lfo.connect(lfoAmt).connect(trem.gain);
     const oscs = [[55, 'sawtooth', 0], [55, 'sawtooth', 9], [82.41, 'sawtooth', -6], [77.78, 'triangle', 0], [880, 'sine', 0]].map(([f, type, det]) => {

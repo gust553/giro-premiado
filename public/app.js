@@ -294,12 +294,13 @@ async function spin() {
     $('#spinMsg').textContent = 'Boa sorte...';
     // suspense: nos últimos segundos a câmera aproxima, as luzes param e o coração acelera
     let suspense = false;
-    const SPIN_MS = 7800, SUSPENSE_AT = 1500;
+    const SPIN_MS = 10000;
     await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id), SPIN_MS, t => {
-      // suspense começa 1,5 s depois do toque, com a roleta ainda rápida, e acelera até ela parar
-      if (!suspense && t >= SUSPENSE_AT / SPIN_MS) { suspense = true; Suspense.start(SPIN_MS * (1 - t)); }
+      // suspense começa junto com o giro; o coração segue a velocidade da roleta (rápido → lento)
+      if (!suspense) { suspense = true; Suspense.start(SPIN_MS); }
+      Suspense.progress = t;
     });
-    Suspense.stop();
+    Suspense.stop(true);   // última batida no instante em que a roleta para
     document.body.classList.remove('is-spinning');
     if (r.prize.big) { wheel.mode = 'win'; Music.duck(0, .15); await BigWin.show(r.prize.name); }
     showResult(r);
@@ -674,21 +675,25 @@ setInterval(checkGift, 120000);
 // ---------- suspense no fim do giro ----------
 // começa na metade do giro e vai até o resultado: tom tenso crescendo + coração acelerando (~65 → ~170 bpm)
 const Suspense = {
-  timer: null, drone: null,
+  timer: null, drone: null, progress: 0, active: false,
   start(ms) {
+    this.active = true; this.progress = 0;
     document.body.classList.add('suspense');
     Music.duck(.06, .8);                       // a música quase some para o coração aparecer
     this.drone = Sfx.suspense(ms / 1000);
-    const t0 = performance.now();
+    // batida no ritmo da roleta: a velocidade dela é (1 − t)², então o intervalo vai de 0,28 s (girando rápido)
+    // até 1,25 s (quase parando); cada batida fica mais pesada conforme ela freia
     const beat = () => {
-      const k = Math.min(1, (performance.now() - t0) / ms);   // 0 → 1 até o fim do giro
-      Sfx.heartbeat(k);
-      this.timer = setTimeout(beat, Math.max(340, 900 - 620 * Math.pow(k, 0.75)));
+      const t = Math.min(1, this.progress);
+      Sfx.heartbeat(t);
+      this.timer = setTimeout(beat, Math.min(1250, 280 / Math.max(0.05, 1 - t)));
     };
     beat();
   },
-  stop() {
+  stop(final = false) {
     clearTimeout(this.timer); this.timer = null;
+    if (final && this.active) Sfx.heartbeat(1);   // a última batida, junto com a parada
+    this.active = false;
     this.drone?.stop(); this.drone = null;
     document.body.classList.remove('suspense');
   },
