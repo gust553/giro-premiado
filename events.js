@@ -2,6 +2,14 @@
 const crypto = require('crypto');
 const { db, getSetting, setSetting } = require('./db');
 
+// "R$ 1.500,00 no Pix" → 150000 centavos; sem "R$" no nome → null (o admin informa o valor)
+function valueFromName(name) {
+  const m = /R\$\s*([\d.]+(?:,\d{1,2})?)/i.exec(String(name || ''));
+  if (!m) return null;
+  const v = Math.round(Number(m[1].replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
 // prêmios: em qual roleta aparecem e se disparam o "BIG WIN"
 {
   const cols = db.prepare('PRAGMA table_info(prizes)').all().map(c => c.name);
@@ -9,6 +17,14 @@ const { db, getSetting, setSetting } = require('./db');
   if (!cols.includes('big')) db.exec('ALTER TABLE prizes ADD COLUMN big INTEGER NOT NULL DEFAULT 0');           // 1 = comemoração BIG WIN
   // ordem das fatias na roleta (sentido horário a partir do ponteiro); bancos antigos mantêm a ordem de cadastro
   if (!cols.includes('sort')) { db.exec('ALTER TABLE prizes ADD COLUMN sort INTEGER NOT NULL DEFAULT 0'); db.exec('UPDATE prizes SET sort = id'); }
+  // quanto o prêmio custa para você (para a calculadora de retorno). Prêmios em Pix já vêm do nome ("R$ 500 no PIX")
+  if (!cols.includes('value_cents')) {
+    db.exec('ALTER TABLE prizes ADD COLUMN value_cents INTEGER');
+    for (const p of db.prepare('SELECT id, name, is_loss FROM prizes').all()) {
+      const v = p.is_loss ? 0 : valueFromName(p.name);
+      if (v !== null) db.prepare('UPDATE prizes SET value_cents = ? WHERE id = ?').run(v, p.id);
+    }
+  }
   const scols = db.prepare('PRAGMA table_info(spins)').all().map(c => c.name);
   if (!scols.includes('legendary')) db.exec('ALTER TABLE spins ADD COLUMN legendary INTEGER NOT NULL DEFAULT 0');
 }
@@ -115,5 +131,5 @@ function setTheme(mode) {
   return themeConfig();
 }
 
-module.exports = { legendConfig, setLegendConfig, legendUntil, startLegend, stopLegend, legendaryPrizes, setOnStart, autoTick,
+module.exports = { valueFromName, legendConfig, setLegendConfig, legendUntil, startLegend, stopLegend, legendaryPrizes, setOnStart, autoTick,
   themeConfig, setTheme, autoTheme, easter };

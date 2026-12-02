@@ -104,7 +104,8 @@
         <input type="hidden" name="id">
         <div><label>Nome do prêmio</label><input name="name" required maxlength="40" placeholder="Ex.: R$ 50 no Pix"></div>
         <div><label>Quantidade em estoque</label><input name="quantity" type="number" min="0" placeholder="vazio = ilimitado"></div>
-        <div><label>Probabilidade (%)</label><input name="probability" type="number" min="0" max="100" step="0.01" required></div>
+        <div><label>Probabilidade (%)</label><input name="probability" type="number" min="0" max="100" step="any" required></div>
+        <div><label>Valor do prêmio (R$)</label><input name="value" inputmode="decimal" placeholder="vazio = pega do nome (R$ 50 no Pix)"></div>
         <div><label>Cor na roleta</label><input name="color" type="color" value="#f59e0b"></div>
         <div><label>Em qual roleta</label><select name="wheel"><option value="normal">Roleta normal</option><option value="legendary">Roleta Lendária</option></select></div>
         <div><label><input type="checkbox" name="is_loss"> É "não ganhou nada"</label>
@@ -116,11 +117,22 @@
     </div>
     <div class="card">
       <div class="table-wrap"><table>
-        <thead><tr><th>Ordem</th><th>Prêmio</th><th>Estoque</th><th>Probabilidade</th><th>Chance real</th><th>Já saiu</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Ordem</th><th>Prêmio</th><th>Valor</th><th>Estoque</th><th>Probabilidade</th><th>Chance real</th><th>Já saiu</th><th>Status</th><th></th></tr></thead>
         <tbody id="prizesBody"></tbody>
       </table></div>
       <div class="prob-total" id="probTotal"></div>
       <div class="hint">A "chance real" considera só os prêmios ativos e com estoque. Quando um prêmio esgota, ele sai da roleta e as chances dos outros são redistribuídas.</div>
+    </div>
+    <div class="card econ-card" id="econCard">
+      <div class="pv-head"><h3 style="margin:0">Calculadora de retorno</h3><span class="hint" id="econWheel"></span></div>
+      <div id="econBody" class="hint">Carregando...</div>
+      <div class="econ-adjust" id="econAdjust">
+        <label>Quanto dos coins vendidos volta em prêmios (retorno ao jogador)</label>
+        <div class="row"><input id="econTarget" type="number" min="1" max="95" value="40" style="width:110px"> <span>%</span>
+          <button class="btn primary" id="econPreview" type="button">Ajustar probabilidades</button></div>
+        <p class="hint">Ex.: 40% = a cada R$ 100 em coins vendidos, em média R$ 40 viram prêmios e R$ 60 ficam com você. Os "Não foi dessa vez" continuam iguais; só as chances dos prêmios mudam, todas na mesma proporção.</p>
+        <div id="econPlan" class="hidden"></div>
+      </div>
     </div>
     <div class="card pv-card">
       <div class="pv-head"><h3 style="margin:0">Como a roleta fica para o jogador</h3>

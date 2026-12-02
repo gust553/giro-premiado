@@ -173,7 +173,7 @@ function publicUser(u) {
 // Prêmios que aparecem na roleta e podem sair: ativos, com estoque e probabilidade > 0
 // kind: 'normal' (roleta de sempre) ou 'legendary' (Roleta Lendária)
 function wheelPrizes(kind = 'normal') {
-  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big FROM prizes
+  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big, value_cents FROM prizes
     WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) AND wheel = ? ORDER BY sort, id`).all(kind);
 }
 const publicPrize = p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss });
@@ -744,8 +744,48 @@ function validPrize(b) {
   if (quantity !== null && (!Number.isInteger(quantity) || quantity < 0)) return { error: 'Quantidade inválida.' };
   const probability = Number(b.probability);
   if (!Number.isFinite(probability) || probability < 0 || probability > 100) return { error: 'Probabilidade deve ser entre 0 e 100.' };
+  // valor do prêmio (para a calculadora de retorno): o informado, ou o "R$" do nome; "não ganhou" vale 0
+  let value_cents = null;
+  if (b.is_loss) value_cents = 0;
+  else if (b.value !== undefined && b.value !== null && String(b.value).trim() !== '') {
+    value_cents = Math.round(Number(String(b.value).replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100);
+    if (!Number.isInteger(value_cents) || value_cents < 0 || value_cents > 100_000_000) return { error: 'Valor do prêmio inválido.' };
+  } else value_cents = events.valueFromName(name);
   return { name, color, quantity, probability, is_loss: b.is_loss ? 1 : 0, active: b.active === false ? 0 : 1,
-    wheel: b.wheel === 'legendary' ? 'legendary' : 'normal', big: b.big && !b.is_loss ? 1 : 0 };
+    wheel: b.wheel === 'legendary' ? 'legendary' : 'normal', big: b.big && !b.is_loss ? 1 : 0, value_cents };
+}
+
+// Calculadora de retorno: quanto cada giro paga em média em prêmios, comparado com o que o jogador paga pelo giro
+function economics(kind) {
+  const live = wheelPrizes(kind), total = live.reduce((s, p) => s + p.probability, 0);
+  const coins = kind === 'legendary' ? events.legendConfig().cost : 1;
+  const priceCents = shop.getConfig().tokenPriceCents * coins;
+  const prizes = live.map(p => {
+    const chance = total ? p.probability / total : 0;
+    return { id: p.id, name: p.name, is_loss: !!p.is_loss, probability: p.probability, value_cents: p.is_loss ? 0 : p.value_cents,
+      chance, one_in: chance ? Math.round(1 / chance) : null, ev_cents: chance * (p.is_loss ? 0 : (p.value_cents || 0)) };
+  });
+  const ev = prizes.reduce((s, p) => s + p.ev_cents, 0);
+  return { wheel: kind, coins, price_cents: priceCents, ev_cents: ev, rtp: priceCents ? ev / priceCents : null,
+    win_chance: prizes.filter(p => !p.is_loss).reduce((s, p) => s + p.chance, 0),
+    missing: prizes.filter(p => !p.is_loss && p.value_cents == null).map(p => p.name), prizes };
+}
+// Ajuste: multiplica as chances dos prêmios (mantém as de "não ganhou") até o retorno ficar no valor pedido.
+// Com w = pesos dos prêmios, L = soma dos "não ganhou", V = Σ w·valor e W = Σ w:  retorno(f) = f·V / (L + f·W) / preço
+function rebalance(kind, rtpPercent) {
+  const e = economics(kind);
+  if (!e.price_cents) throw fail(400, 'Defina o preço do coin na aba Loja de coins para calcular o retorno.');
+  if (e.missing.length) throw fail(400, `Informe o valor de: ${e.missing.join(', ')}.`);
+  const wins = e.prizes.filter(p => !p.is_loss), L = e.prizes.filter(p => p.is_loss).reduce((s, p) => s + p.probability, 0);
+  if (!wins.length) throw fail(400, 'Não há prêmios ativos nesta roleta.');
+  if (!L) throw fail(400, 'Adicione pelo menos um "Não foi dessa vez" ativo: é ele que equilibra as chances.');
+  const T = rtpPercent / 100 * e.price_cents, W = wins.reduce((s, p) => s + p.probability, 0), V = wins.reduce((s, p) => s + p.probability * (p.value_cents || 0), 0);
+  if (V - T * W <= 0) throw fail(400, 'Esse retorno é alto demais para os valores destes prêmios. Escolha um retorno menor.');
+  const f = T * L / (V - T * W);
+  const changes = wins.map(p => ({ id: p.id, name: p.name, from: p.probability, to: Math.min(100, Math.max(0.001, Math.round(p.probability * f * 1000) / 1000)) }));
+  // retorno de verdade depois de arredondar
+  const W2 = changes.reduce((s, c) => s + c.to, 0), V2 = changes.reduce((s, c) => s + c.to * (wins.find(w => w.id === c.id).value_cents || 0), 0);
+  return { factor: f, before: e.rtp, after: V2 / (L + W2) / e.price_cents, win_chance_after: W2 / (L + W2), changes };
 }
 
 app.get('/api/admin/prizes', (req, res) => {
@@ -756,18 +796,33 @@ app.post('/api/admin/prizes', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
   const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 s FROM prizes').get().s;   // entra no fim da roleta
-  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, sort);
+  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big, sort, value_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, sort, p.value_cents);
   res.json({ ok: true });
 });
 
 app.put('/api/admin/prizes/:id', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
-  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=?, wheel=?, big=? WHERE id=?')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, req.params.id);
+  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=?, wheel=?, big=?, value_cents=? WHERE id=?')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, p.value_cents, req.params.id);
   if (!r.changes) return res.status(404).json({ error: 'Prêmio não encontrado.' });
   res.json({ ok: true });
+});
+
+// calculadora de retorno e ajuste automático das chances
+app.get('/api/admin/prizes/economics', (req, res) => res.json(economics(req.query.wheel === 'legendary' ? 'legendary' : 'normal')));
+app.post('/api/admin/prizes/rebalance', (req, res) => {
+  const kind = req.body?.wheel === 'legendary' ? 'legendary' : 'normal', rtp = Number(req.body?.rtp);
+  if (!Number.isFinite(rtp) || rtp < 1 || rtp > 95) return res.status(400).json({ error: 'Retorno desejado: de 1% a 95%.' });
+  try {
+    const plan = rebalance(kind, rtp);
+    if (req.body?.apply) {
+      tx(() => plan.changes.forEach(c => db.prepare('UPDATE prizes SET probability = ? WHERE id = ?').run(c.to, c.id)));
+      af.logEvent('prizes_rebalanced', { req, detail: `${kind} · retorno ${(plan.before * 100).toFixed(0)}% → ${(plan.after * 100).toFixed(0)}%` });
+    }
+    res.json({ ...plan, applied: !!req.body?.apply });
+  } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro no ajuste.' }); }
 });
 
 // muda a posição do prêmio na roleta (↑ = uma fatia antes, ↓ = uma fatia depois), dentro da mesma roleta

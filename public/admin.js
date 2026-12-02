@@ -243,7 +243,49 @@ function paintPreview() {
   pvWheel.angle = 0; pvWheel.setVariant(pvKind); pvWheel.setPrizes(live.map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })));
   document.querySelectorAll('#pvSwitch [data-pv]').forEach(b => b.classList.toggle('primary', b.dataset.pv === pvKind));
 }
-$('#pvSwitch').onclick = e => { const b = e.target.closest('[data-pv]'); if (!b) return; pvKind = b.dataset.pv; paintPreview(); };
+$('#pvSwitch').onclick = e => { const b = e.target.closest('[data-pv]'); if (!b) return; pvKind = b.dataset.pv; paintPreview(); loadEconomics(); };
+
+// ---------- calculadora de retorno ----------
+const pct = (x, d = 0) => (x * 100).toFixed(d).replace('.', ',') + '%';
+async function loadEconomics() {
+  const e = await api('/api/admin/prizes/economics?wheel=' + pvKind);
+  $('#econPlan').classList.add('hidden');
+  $('#econWheel').textContent = pvKind === 'legendary' ? `Roleta Lendária · giro de ${e.coins} coins` : 'Roleta normal · giro de 1 coin';
+  if (!e.prizes.length) { $('#econBody').innerHTML = 'Nenhum prêmio ativo nesta roleta.'; return; }
+  if (!e.price_cents) { $('#econBody').innerHTML = 'Defina o <b>preço do coin</b> na aba Loja de coins para ver o retorno.'; return; }
+  const level = e.rtp > 1 ? 'bad' : e.rtp > 0.8 ? 'warn' : 'ok';
+  const msg = { bad: `<b>Você está perdendo dinheiro:</b> os prêmios valem mais do que o que os jogadores pagam. Em média, você perde ${brl(e.ev_cents - e.price_cents)} a cada giro.`,
+    warn: 'Retorno alto: sobra pouco para você (e o custo do Pix, impostos e anúncios ainda sai daí).',
+    ok: `Saudável: em média ${brl(e.price_cents - e.ev_cents)} de cada giro fica com você.` }[level];
+  $('#econBody').innerHTML = `
+    <div class="econ-grid">
+      <div><small>Cada giro custa</small><b>${brl(e.price_cents)}</b></div>
+      <div><small>Cada giro paga em média</small><b>${brl(e.ev_cents)}</b></div>
+      <div class="econ-${level}"><small>Retorno ao jogador</small><b>${pct(e.rtp)}</b></div>
+      <div><small>Chance de ganhar algo</small><b>${pct(e.win_chance, 1)}</b></div>
+    </div>
+    <div class="econ-msg econ-${level}">${msg}</div>
+    <p class="hint">A cada <b>1.000 giros</b>: você recebe ${brl(e.price_cents * 1000)} e entrega, em média, ${brl(e.ev_cents * 1000)} em prêmios.
+      O preço considera 1 coin a ${brl(e.price_cents / e.coins)}; nos pacotes com desconto o coin sai mais barato, então o retorno real é ainda maior.</p>
+    ${e.missing.length ? `<div class="econ-msg econ-warn">Informe o <b>valor</b> de: ${e.missing.map(esc).join(', ')} (clique em Editar). Sem isso a conta fica incompleta.</div>` : ''}`;
+}
+$('#econPreview').onclick = async () => {
+  const box = $('#econPlan');
+  try {
+    const r = await api('/api/admin/prizes/rebalance', { method: 'POST', body: { wheel: pvKind, rtp: Number($('#econTarget').value) } });
+    box.innerHTML = `<p><b>Retorno ${pct(r.before)} → ${pct(r.after)}</b> · chance de ganhar algo passa a ${pct(r.win_chance_after, 1)}</p>
+      <div class="table-wrap"><table><thead><tr><th>Prêmio</th><th>Probabilidade hoje</th><th>Nova</th></tr></thead><tbody>
+      ${r.changes.map(c => `<tr><td>${esc(c.name)}</td><td>${String(c.from).replace('.', ',')}%</td><td><b>${String(c.to).replace('.', ',')}%</b></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="row"><button class="btn primary" id="econApply" type="button">Aplicar estas probabilidades</button><button class="btn ghost" id="econCancel" type="button">Cancelar</button></div>`;
+    box.classList.remove('hidden');
+    $('#econCancel').onclick = () => box.classList.add('hidden');
+    $('#econApply').onclick = async () => {
+      try { await api('/api/admin/prizes/rebalance', { method: 'POST', body: { wheel: pvKind, rtp: Number($('#econTarget').value), apply: true } }); box.classList.add('hidden'); loadPrizes(); }
+      catch (err) { alert(err.message); }
+    };
+  } catch (err) { box.innerHTML = `<div class="econ-msg econ-bad">${esc(err.message)}</div>`; box.classList.remove('hidden'); }
+};
 
 async function loadPrizes() {
   prizes = await api('/api/admin/prizes');
@@ -254,7 +296,9 @@ async function loadPrizes() {
   $('#prizesBody').innerHTML = prizes.map(p => {
     const isLive = live.includes(p), tot = liveTotal(p.wheel);
     const n = pos[p.wheel] = (pos[p.wheel] || 0) + 1;
-    const real = isLive && tot ? (p.probability / tot * 100).toFixed(2) + '%' : '—';
+    const ch = isLive && tot ? p.probability / tot : 0;
+    const real = ch ? `${(ch * 100).toFixed(ch < 0.01 ? 3 : 2).replace('.', ',')}%<br><small class="hint">1 a cada ${Math.round(1 / ch).toLocaleString('pt-BR')} giros</small>` : '—';
+    const val = p.is_loss ? '<span class="hint">—</span>' : p.value_cents == null ? '<span class="badge wait">informe</span>' : brl(p.value_cents);
     const status = !p.active ? '<span class="badge bad">Inativo</span>'
       : p.quantity === 0 ? '<span class="badge wait">Esgotado</span>'
       : p.probability <= 0 ? '<span class="badge wait">0% chance</span>' : '<span class="badge ok">Na roleta</span>';
@@ -262,6 +306,7 @@ async function loadPrizes() {
       <td><div class="order-cell"><b>${n}º</b><button class="btn sm" data-act="up" ${n === 1 ? 'disabled' : ''} title="Uma fatia antes" aria-label="Subir">↑</button><button class="btn sm" data-act="down" ${n === count(p.wheel) ? 'disabled' : ''} title="Uma fatia depois" aria-label="Descer">↓</button></div></td>
       <td><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${p.is_loss ? ' <small class="hint">(não ganhou)</small>' : ''}
         ${p.wheel === 'legendary' ? ' <span class="badge legend">Lendária</span>' : ''}${p.big ? ' <span class="badge wait">BIG WIN</span>' : ''}</td>
+      <td>${val}</td>
       <td>${p.quantity === null ? '∞ ilimitado' : p.quantity}</td>
       <td>${p.probability}%</td>
       <td>${real}</td>
@@ -269,8 +314,8 @@ async function loadPrizes() {
       <td>${status}</td>
       <td><div class="row"><button class="btn sm" data-act="edit">Editar</button><button class="btn sm danger" data-act="del">Excluir</button></div></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="8" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
-  paintPreview();
+  }).join('') || '<tr><td colspan="9" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
+  paintPreview(); loadEconomics();
 
   const sumLine = (w, label) => {
     const total = prizes.filter(p => p.active && p.wheel === w).reduce((s, p) => s + p.probability, 0);
@@ -291,7 +336,7 @@ $('#prizeForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   const body = { name: f.name.value, quantity: f.quantity.value, probability: f.probability.value,
-                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked, wheel: f.wheel.value, big: f.big.checked };
+                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked, wheel: f.wheel.value, big: f.big.checked, value: f.value.value };
   try {
     await api(f.id.value ? `/api/admin/prizes/${f.id.value}` : '/api/admin/prizes', { method: f.id.value ? 'PUT' : 'POST', body });
     $('#prizeMsg').className = 'msg ok'; $('#prizeMsg').textContent = 'Prêmio salvo!';
@@ -312,6 +357,7 @@ $('#prizesBody').onclick = async e => {
     f.id.value = p.id; f.name.value = p.name; f.quantity.value = p.quantity ?? ''; f.probability.value = p.probability;
     f.color.value = p.color; f.is_loss.checked = !!p.is_loss; f.active.checked = !!p.active;
     f.wheel.value = p.wheel || 'normal'; f.big.checked = !!p.big;
+    f.value.value = p.value_cents == null ? '' : String(p.value_cents / 100).replace('.', ',');
     $('#prizeFormTitle').textContent = 'Editar prêmio'; f.scrollIntoView({ behavior: 'smooth' });
   } else if (confirm(`Excluir "${p.name}"?`)) {
     const r = await api(`/api/admin/prizes/${p.id}`, { method: 'DELETE' });
@@ -399,6 +445,7 @@ const EVENT_NAMES = {
   referral_review: ['Convite suspeito (em análise)', 'wait'], referral_approved: ['Convite aprovado', 'ok'],
   referral_rejected: ['Convite recusado', 'bad'],
   code_invalid: ['Código de coins errado', 'wait'],
+  prizes_rebalanced: ['Probabilidades ajustadas', 'ok'],
   auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
   user_blocked: ['Usuário bloqueado', 'wait'], user_unblocked: ['Usuário desbloqueado', 'ok'],
 };
