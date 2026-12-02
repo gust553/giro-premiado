@@ -145,11 +145,12 @@ function network(userId) {
 }
 
 const LIST_MAX = 100;   // pessoas listadas por nível (os totais contam todas)
+const PLAYER_LEVELS = 3; // o jogador vê até o 3º nível; do 4º ao 6º só o admin vê
 function userSummary(user) {
   const cfg = getConfig();
   const rows = network(user.id);
   const r2 = v => Math.round(v * 100) / 100;
-  const levels = Array.from({ length: MAX_LEVELS }, (_, i) => {
+  const levels = Array.from({ length: PLAYER_LEVELS }, (_, i) => {
     const all = rows.filter(r => r.lvl === i + 1);
     const valid = all.filter(r => r.ref_status === 'counted');
     return {
@@ -170,7 +171,7 @@ function userSummary(user) {
     mode: cfg.mode,
     code: user.ref_code,
     bar: cfg.mode === 'bar' ? cfg.bar : null,
-    levels: cfg.mode === 'percent' ? cfg.levels : null,
+    levels: cfg.mode === 'percent' ? cfg.levels.slice(0, PLAYER_LEVELS) : null,
     progress: user.ref_progress,
     cycles: user.ref_cycles,
     balance: user.ref_balance,
@@ -222,4 +223,4 @@ function adminOverview() {
   };
 }
 
-module.exports = { network, adminNetwork, getConfig, setConfig, newRefCode, findByCode, onVerified, onTokensGranted, review, userSummary, adminOverview, firstName, MAX_LEVELS, BAR_STEPS };
+module.exports = { network, adminNetwork, PLAYER_LEVELS, getConfig, setConfig, newRefCode, findByCode, onVerified, onTokensGranted, review, userSummary, adminOverview, firstName, MAX_LEVELS, BAR_STEPS };

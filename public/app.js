@@ -143,8 +143,7 @@ async function loadAffiliate() {
   try { a = await api('/api/affiliate'); } catch { return; }
   affData = a;
   $('#affCard').classList.toggle('hidden', a.mode === 'off');
-  $('#mInvite').classList.toggle('hidden', a.mode === 'off');
-  if (a.mode === 'off') return;
+  if (a.mode === 'off') { if (!$('#invModal').classList.contains('hidden')) paintInvites(); return; }
 
   const link = `${location.origin}/?ref=${a.code}`;
   $('#affLink').value = link;
@@ -165,7 +164,7 @@ async function loadAffiliate() {
       ? `Faltam ${nextGift - a.progress + 1} convite(s) para ganhar +${a.bar[nextGift]} coin(s).`
       : 'Complete a barra para recomeçar e ganhar de novo!';
   } else {
-    $('#affLead').textContent = 'Ganhe uma parte dos coins dos seus convidados e também dos convidados deles, até 6 níveis.';
+    $('#affLead').textContent = 'Ganhe uma parte dos coins dos seus convidados e também dos convidados deles, até o 3º nível.';
     $('#levelsBody').innerHTML = a.levels.map((p, i) => `<tr><td>${i + 1}º</td><td>${p > 0 ? String(p).replace('.', ',') + '%' : '—'}</td><td>${a.levelCounts[i]}</td></tr>`).join('');
   }
   if (!$('#invModal').classList.contains('hidden')) paintInvites();
@@ -213,8 +212,8 @@ function paintInvites() {
   $('#invWa').href = 'https://wa.me/?text=' + encodeURIComponent(inviteMsg(link));
   $('#invShare').classList.toggle('hidden', !navigator.share);
   $('#invLead').textContent = a.mode === 'percent'
-    ? 'Ganhe uma parte dos coins que seus convidados compram, e também dos convidados deles, até o 6º nível.'
-    : a.mode === 'bar' ? 'Cada amigo convidado e aprovado preenche uma casa da sua barra de presentes.' : 'O programa de convites está pausado no momento.';
+    ? 'Ganhe uma parte dos coins que seus convidados compram, e também dos convidados deles, até o 3º nível.'
+    : a.mode === 'bar' ? 'Cada amigo convidado e aprovado preenche uma casa da sua barra de presentes.' : 'Envie seu link: quem se cadastrar por ele fica registrado como seu convidado. As recompensas por convite estão pausadas no momento.';
   $('#invCopyMsg').textContent = '';
   $('#invStats').innerHTML = [
     ['Convidados', st.invited], ['Aprovados', st.counted], ['Compraram', st.buyers], ['Total comprado', brl(st.spent_cents)],
@@ -244,7 +243,7 @@ async function openInvites() {
   $('#invModal').classList.remove('hidden');
   if (affData) paintInvites();
   await loadAffiliate();
-  if (!affData || affData.mode === 'off') { $('#invModal').classList.add('hidden'); toast('O programa de convites está pausado no momento.', 'info'); return; }
+  if (!affData) { $('#invModal').classList.add('hidden'); toast('Não foi possível carregar seus convites. Tente de novo.', 'info'); return; }
   paintInvites();
 }
 $('#mInvite').onclick = openInvites;
@@ -287,7 +286,7 @@ function show() {
   $('#logoutBtn').classList.toggle('hidden', !me);
   $('#mLogout').classList.toggle('hidden', !me);
   $('#mCode').classList.toggle('hidden', !me);
-  $('#mInvite').classList.toggle('hidden', !me || !affData || affData.mode === 'off');
+  $('#mInvite').classList.toggle('hidden', !me);
   $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
   document.body.classList.toggle('logged', !!me);
   if (!me) return;
