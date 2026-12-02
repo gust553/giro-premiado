@@ -198,7 +198,8 @@ async function load() {
   } catch { me = null; }
   if (me) loadAffiliate();
   const prizes = eventState.legendary ? eventState.legendary.prizes : await api('/api/wheel').catch(() => []);
-  if (!wheel.spinning) wheel.setPrizes(prizes);
+  // (só troca as fatias com a roleta parada e sem resultado na tela: um prêmio que esgotou não some de baixo do ponteiro)
+  if (!wheel.spinning && wheel.mode === 'idle' && !Auto.on) wheel.setPrizes(prizes);
   mini.setPrizes(prizes);
   renderPrizeChips(prizes);
   show();
@@ -227,7 +228,11 @@ function show() {
   $('#tokenChip').textContent = me.tokens;
   $('#verifyBox').classList.toggle('hidden', me.verified);
   const cost = spinCost();
-  const can = !wheel.spinning && me.tokens >= cost && wheel.prizes.length > 0;
+  const busy = wheel.spinning || Auto.on;
+  const can = !busy && me.tokens >= cost && wheel.prizes.length > 0;
+  // vários de uma vez / automático (com coins de menos, o botão fica apagado e explica quanto precisa)
+  document.querySelectorAll('[data-multi]').forEach(b => { b.disabled = busy || !wheel.prizes.length; b.classList.toggle('dim', me.tokens < Number(b.dataset.multi) * cost); });
+  $('#autoBtn').disabled = busy || !wheel.prizes.length;
   $('#spinBtn').disabled = !can;
   $('#hubBtn').disabled = !can;
   $('#spinBtn').classList.toggle('ready', can);
@@ -278,42 +283,161 @@ $('#history').addEventListener('click', e => {
 });
 
 // ---------- giro ----------
-async function spin() {
-  if (me && me.tokens < spinCost() && shopOn && !wheel.spinning) return openShop();
-  if (wheel.spinning || !me || me.tokens < spinCost()) return;
+// ---------- giro (normal, múltiplo e automático usam a mesma animação) ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function beginSpinUI() {
   Sfx.init(); Sfx.start(); Music.duck(.45, .3);
   $('#spinBtn').disabled = true; $('#hubBtn').disabled = true;
   $('#spinBtn').classList.remove('ready'); $('#wheelWrap').classList.remove('ready');
+  document.querySelectorAll('[data-multi], #autoBtn').forEach(b => b.disabled = true);
   $('#spinMsg').textContent = '';
   document.body.classList.add('is-spinning');
+}
+function endSpinUI() { document.body.classList.remove('is-spinning'); }
+function setTokens(n) {
+  me.tokens = n; $('#tokenCount').textContent = n; $('#tokenChip').textContent = n;
+  const c = spinCost(); $('#spinSub').textContent = n >= c ? `cada giro custa ${c} ${c === 1 ? 'coin' : 'coins'} · você tem ${n}` : 'sem coins suficientes';
+}
+// normal: 10 s com suspense (coração no ritmo da roleta); rápido (giro automático): 2,5 s
+async function playSpin(list, legendary, prizeId, fast = false) {
+  wheel.setVariant(legendary ? 'legendary' : 'normal');   // o servidor decide qual roleta girou
+  wheel.setPrizes(list);
+  const idx = list.findIndex(p => p.id === prizeId);
+  if (fast) return wheel.spinTo(idx, 2500, null, 4);
+  let suspense = false; const SPIN_MS = 10000;
+  await wheel.spinTo(idx, SPIN_MS, t => {
+    if (!suspense) { suspense = true; Suspense.start(SPIN_MS); }   // começa junto com o giro
+    Suspense.progress = t;
+  });
+  Suspense.stop(true);   // última batida no instante em que a roleta para
+}
+async function spinFailed(err) {
+  Suspense.stop(); Music.duck(1, 1); endSpinUI();
+  wheel.mode = 'idle';
+  $('#spinMsg').textContent = err.message;
+  if (err.status === 401) me = null;
+  await load();
+}
+
+async function spin() {
+  if (me && me.tokens < spinCost() && shopOn && !wheel.spinning) return openShop();
+  if (wheel.spinning || Auto.on || !me || me.tokens < spinCost()) return;
+  beginSpinUI();
   try {
     const r = await api('/api/spin', { method: 'POST' });
-    me.tokens = r.tokens; $('#tokenCount').textContent = r.tokens; $('#tokenChip').textContent = r.tokens;
-    wheel.setVariant(r.legendary ? 'legendary' : 'normal');   // o servidor decide qual roleta girou
-    wheel.setPrizes(r.wheel);
+    setTokens(r.tokens);
     $('#spinMsg').textContent = 'Boa sorte...';
-    // suspense: nos últimos segundos a câmera aproxima, as luzes param e o coração acelera
-    let suspense = false;
-    const SPIN_MS = 10000;
-    await wheel.spinTo(r.wheel.findIndex(p => p.id === r.prize.id), SPIN_MS, t => {
-      // suspense começa junto com o giro; o coração segue a velocidade da roleta (rápido → lento)
-      if (!suspense) { suspense = true; Suspense.start(SPIN_MS); }
-      Suspense.progress = t;
-    });
-    Suspense.stop(true);   // última batida no instante em que a roleta para
-    document.body.classList.remove('is-spinning');
+    await playSpin(r.wheel, r.legendary, r.prize.id);
+    endSpinUI();
     if (r.prize.big) { wheel.mode = 'win'; Music.duck(0, .15); await BigWin.show(r.prize.name); }
     showResult(r);
     setTimeout(() => Music.duck(1, 2.5), 1800);   // volta aos poucos depois do som do resultado
-  } catch (err) {
-    Suspense.stop();
-    Music.duck(1, 1);
-    document.body.classList.remove('is-spinning');
-    wheel.mode = 'idle';
-    $('#spinMsg').textContent = err.message;
-    if (err.status === 401) me = null;
-    await load();
+  } catch (err) { await spinFailed(err); }
+}
+
+// giro múltiplo: x5 / x10 / x50 num toque; a roleta para no melhor prêmio e aparece o resumo
+let lastMulti = 0;
+async function spinMulti(n) {
+  if (wheel.spinning || Auto.on || !me) return;
+  if (me.tokens < n * spinCost()) {
+    if (shopOn) { toast(`Para ${n} giros você precisa de ${n * spinCost()} coins.`, 'info'); return openShop(); }
+    return toast(`Para ${n} giros você precisa de ${n * spinCost()} coins.`, 'info');
   }
+  lastMulti = n;
+  beginSpinUI();
+  try {
+    const r = await api('/api/spin/multi', { method: 'POST', body: { count: n } });
+    setTokens(r.tokens);
+    $('#spinMsg').textContent = `Girando ${r.count} vezes... boa sorte!`;
+    const best = r.results.find(x => x.prize.big) || r.results.find(x => !x.prize.is_loss) || r.results[0];
+    await playSpin(r.wheel, r.legendary, best.prize.id);
+    endSpinUI();
+    wheel.mode = best.prize.is_loss ? 'lose' : 'win';
+    if (best.prize.big) { Music.duck(0, .15); await BigWin.show(best.prize.name); }
+    showSummary(r.results, { title: `Resultado de ${r.count} giros`, again: n });
+    setTimeout(() => Music.duck(1, 2.5), 1800);
+  } catch (err) { await spinFailed(err); }
+}
+
+// resumo (giro múltiplo e giro automático)
+function showSummary(results, { title, again = 0, note = '' }) {
+  const won = results.filter(x => !x.prize.is_loss), lost = results.length - won.length;
+  $('#multiTitle').textContent = title;
+  $('#multiSub').textContent = won.length ? `Você ganhou ${won.length} ${won.length === 1 ? 'prêmio' : 'prêmios'}!` : 'Não foi dessa vez... a sorte pode estar no próximo!';
+  $('#multiList').innerHTML = won.map(w => `<li class="mw${w.prize.big ? ' big' : ''}">
+      <span class="mw-name">${ic('trophy')}<span><b>${esc(w.prize.name)}</b><small>Código do resgate <b>${esc(w.code)}</b></small></span></span>
+      ${w.redeem ? `<a class="btn sm cta ${w.redeem.channel}" href="${esc(w.redeem.url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener" data-ch="${w.redeem.channel}" data-msg="${esc(w.redeem.message).replace(/"/g, '&quot;')}">Resgatar</a>` : ''}
+    </li>`).join('') + (lost ? `<li class="mw lost"><span class="mw-name">${ic('frown')}<span><b>${lost}× Não foi dessa vez</b></span></span></li>` : '');
+  $('#multiNote').textContent = note || (won.length ? 'Os prêmios também ficam no seu histórico, com o botão de resgate.' : '');
+  const cost = again * spinCost(), can = again && me.tokens >= cost;
+  $('#multiAgain').classList.toggle('hidden', !can);
+  $('#multiAgain').textContent = `Girar x${again} de novo · ${cost} coins`;
+  $('#multiAgain').dataset.n = again;
+  $('#multiModal').classList.remove('hidden');
+  if (won.length) { Sfx.win(); confetti(); } else Sfx.lose();
+}
+function closeSummary() { $('#multiModal').classList.add('hidden'); wheel.mode = 'idle'; load(); loadWinners(); }
+$('#multiClose').onclick = $('#multiDone').onclick = closeSummary;
+$('#multiAgain').onclick = () => { const n = Number($('#multiAgain').dataset.n); closeSummary(); spinMulti(n); };
+$('#multiList').addEventListener('click', e => { const a = e.target.closest('a[data-msg]'); if (a && a.dataset.ch === 'telegram') copyMsg(a.dataset.msg); });
+document.querySelectorAll('[data-multi]').forEach(b => b.onclick = () => spinMulti(Number(b.dataset.multi)));
+
+// giro automático: gira sozinho (modo rápido) até completar, acabar os coins, sair um prêmio (se escolhido) ou o jogador parar
+const Auto = { on: false, total: 0, done: 0, stopOnWin: true, results: [], pick: 25 };
+function paintAutoModal() {
+  document.querySelectorAll('[data-auto]').forEach(b => b.classList.toggle('active', Number(b.dataset.auto) === Auto.pick));
+  const max = Math.floor(me.tokens / spinCost());
+  $('#autoCost').textContent = `Cada giro custa ${spinCost()} ${spinCost() === 1 ? 'coin' : 'coins'}. Você tem ${me.tokens}: dá para ${max} ${max === 1 ? 'giro' : 'giros'}` + (Auto.pick > max ? ` (o automático para quando os coins acabarem).` : '.');
+}
+$('#autoBtn').onclick = () => {
+  if (!me || wheel.spinning || Auto.on) return;
+  if (me.tokens < spinCost()) return shopOn ? openShop() : toast('Você não tem coins para girar.', 'info');
+  paintAutoModal(); $('#autoModal').classList.remove('hidden');
+};
+$('#autoClose').onclick = () => $('#autoModal').classList.add('hidden');
+$('#autoCounts').onclick = e => { const b = e.target.closest('[data-auto]'); if (!b) return; Auto.pick = Number(b.dataset.auto); paintAutoModal(); };
+$('#autoGo').onclick = () => { $('#autoModal').classList.add('hidden'); startAuto(Auto.pick, $('#autoStopWin').checked); };
+$('#autoStop').onclick = () => { Auto.on = false; $('#autoStop').disabled = true; $('#autoStop').textContent = 'Parando...'; };
+function paintAutoBar() {
+  $('#autoCount').textContent = `${Auto.done} de ${Auto.total}`;
+  $('#autoFill').style.width = (Auto.total ? Auto.done / Auto.total * 100 : 0) + '%';
+}
+async function startAuto(total, stopOnWin) {
+  if (Auto.on || wheel.spinning) return;
+  Object.assign(Auto, { on: true, total, done: 0, stopOnWin, results: [] });
+  $('#autoStop').disabled = false; $('#autoStop').textContent = 'Parar';
+  $('#autoBar').classList.remove('hidden'); $('#spinExtras').classList.add('hidden'); paintAutoBar();
+  beginSpinUI();
+  let why = '';
+  while (Auto.on && Auto.done < Auto.total) {
+    if (document.visibilityState === 'hidden') { why = 'Pausamos o giro automático porque você saiu da página.'; break; }
+    if (me.tokens < spinCost()) { why = 'Seus coins acabaram.'; break; }
+    let r;
+    try { r = await api('/api/spin', { method: 'POST' }); }
+    catch (err) {
+      const w = /Aguarde (\d+)s/.exec(err.message);
+      if (err.status === 429 && w) { await sleep(Number(w[1]) * 1000 + 200); continue; }   // intervalo mínimo entre giros
+      why = err.message; break;
+    }
+    setTokens(r.tokens);
+    await playSpin(r.wheel, r.legendary, r.prize.id, true);
+    Auto.done++; Auto.results.push(r); paintAutoBar();
+    if (!r.prize.is_loss) {
+      wheel.mode = 'win';
+      if (r.prize.big) { Music.duck(0, .15); await BigWin.show(r.prize.name); Music.duck(.45, .5); }
+      else { Sfx.win(); confetti(1500); toast(`Você ganhou ${r.prize.name}!`, 'trophy'); }
+      if (Auto.stopOnWin) { why = 'Paramos porque você ganhou um prêmio.'; break; }
+      await sleep(900);
+    } else { wheel.mode = 'lose'; await sleep(350); }
+    wheel.mode = 'spinning';
+  }
+  if (!why && !Auto.on) why = 'Você parou o giro automático.';
+  Auto.on = false;
+  $('#autoBar').classList.add('hidden'); $('#spinExtras').classList.remove('hidden');
+  endSpinUI();
+  setTimeout(() => Music.duck(1, 2.5), 1500);
+  if (Auto.results.length) showSummary(Auto.results, { title: `Giro automático: ${Auto.results.length} ${Auto.results.length === 1 ? 'giro' : 'giros'}`, note: why });
+  else { $('#spinMsg').textContent = why; load(); }
 }
 
 function showResult(r) {
@@ -369,7 +493,7 @@ document.addEventListener('keydown', e => {
 
 // atualiza tokens e ganhadores periodicamente (quando o admin adiciona tokens)
 setInterval(() => {
-  if (document.visibilityState !== 'visible' || wheel.spinning || !$('#resultModal').classList.contains('hidden')) return;
+  if (document.visibilityState !== 'visible' || wheel.spinning || Auto.on || !$('#bigWin').classList.contains('hidden') || !$('#resultModal').classList.contains('hidden') || !$('#multiModal').classList.contains('hidden')) return;
   if (me) { load(); loadConfig(); }
   loadWinners();
 }, 15000);

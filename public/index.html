@@ -208,6 +208,18 @@
       <span id="spinLabel">GIRAR AGORA</span>
       <small id="spinSub">cada giro custa 1 coin</small>
     </button>
+    <div class="spin-extras" id="spinExtras">
+      <div class="multi-row" role="group" aria-label="Vários giros de uma vez">
+        <span>Vários de uma vez</span>
+        <button class="chip-btn" data-multi="5" type="button">x5</button><button class="chip-btn" data-multi="10" type="button">x10</button><button class="chip-btn" data-multi="50" type="button">x50</button>
+      </div>
+      <button class="chip-btn auto" id="autoBtn" type="button">⟳ Giro automático</button>
+    </div>
+    <div class="auto-bar hidden" id="autoBar" role="status">
+      <div class="auto-info"><b>⟳ Giro automático</b><span id="autoCount">0 de 0</span></div>
+      <div class="auto-track"><i id="autoFill"></i></div>
+      <button class="btn sm" id="autoStop" type="button">Parar</button>
+    </div>
     <div id="spinMsg" class="spin-msg" role="status"></div>
   </section>
 
@@ -464,6 +476,32 @@
 </div>
 
 <!-- Resultado do giro -->
+<div id="multiModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Resultado dos giros">
+  <div class="sheet multi-sheet">
+    <button class="sheet-close" id="multiClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
+    <div class="sheet-head center"><h2 id="multiTitle"></h2><p class="muted" id="multiSub"></p></div>
+    <ul class="multi-list" id="multiList"></ul>
+    <p class="muted small center" id="multiNote"></p>
+    <button class="btn primary block lg" id="multiAgain" type="button"></button>
+    <button class="btn ghost block" id="multiDone" type="button">Fechar</button>
+  </div>
+</div>
+
+<div id="autoModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Giro automático">
+  <div class="sheet">
+    <button class="sheet-close" id="autoClose" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
+    <div class="sheet-head"><h2>Giro automático</h2><p class="muted">A roleta gira sozinha, em modo rápido. Você pode parar quando quiser.</p></div>
+    <label class="field-label">Quantos giros?</label>
+    <div class="auto-counts" id="autoCounts">
+      <button class="chip-btn" data-auto="10" type="button">10</button><button class="chip-btn" data-auto="25" type="button">25</button>
+      <button class="chip-btn" data-auto="50" type="button">50</button><button class="chip-btn" data-auto="100" type="button">100</button>
+    </div>
+    <label class="check auto-check"><input type="checkbox" id="autoStopWin" checked> Parar quando ganhar um prêmio</label>
+    <p class="muted small" id="autoCost"></p>
+    <button class="btn primary block lg" id="autoGo" type="button">Começar</button>
+  </div>
+</div>
+
 <div id="resultModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Resultado">
   <div class="result-card" id="resultCard">
     <div class="rays"></div>

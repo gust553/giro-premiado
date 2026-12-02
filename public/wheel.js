@@ -239,14 +239,14 @@ class Wheel {
   }
 
   // gira até o prêmio `index` ficar sob o ponteiro (topo)
-  spinTo(index, duration = 6500, onProgress = null) {
+  spinTo(index, duration = 6500, onProgress = null, turns = 11) {
     return new Promise(resolve => {
       const n = this.prizes.length, slice = TAU / n;
       const jitter = (Math.random() - 0.5) * slice * 0.6;
       const target = mod(-(index * slice + slice / 2) + jitter, TAU);
       const from = this.angle;
-      let to = from - mod(from, TAU) + TAU * 11 + target;   // 11 voltas
-      if (to - from < TAU * 10) to += TAU;
+      let to = from - mod(from, TAU) + TAU * turns + target;   // 11 voltas no giro normal; menos no modo rápido
+      if (to - from < TAU * (turns - 1)) to += TAU;
       this.mode = 'spinning'; this.spinning = true;
       this.anim = { from, to, t0: performance.now(), duration, resolve, onProgress }; this.wake();
     });

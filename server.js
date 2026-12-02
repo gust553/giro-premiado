@@ -433,55 +433,79 @@ app.put('/api/limits', af.limit('limits', 20, 3600_000), requireUser, (req, res)
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
-app.post('/api/spin', af.limit('spin', 30, 60_000), requireUser, (req, res) => {
-  const wait = af.spinCooldown(req.user.id);
-  if (wait) return res.status(429).json({ error: `Aguarde ${wait}s para girar de novo.` });
-  try {
-    const result = tx(() => {
-      const user = db.prepare('SELECT tokens, blocked FROM users WHERE id = ?').get(req.user.id);
-      if (user.blocked) throw fail(403, 'Sua conta está bloqueada.');
-      // Roleta Lendária no ar? usa os prêmios dela e o custo dela
-      const legendary = !!events.legendUntil() && events.legendaryPrizes().length > 0;
-      const cost = legendary ? events.legendConfig().cost : 1;
-      if (user.tokens < cost) throw fail(400, legendary ? `A Roleta Lendária custa ${cost} coins por giro.` : 'Você não tem coins para girar.');
-
-      const prizes = wheelPrizes(legendary ? 'legendary' : 'normal');
+// Faz de 1 a 50 giros numa única operação no banco (ou todos acontecem, ou nenhum).
+// O estoque é conferido a cada giro: se um prêmio esgota no meio, ele sai dos giros seguintes.
+const MAX_MULTI = 50;
+function spinBatch(req, count) {
+  return tx(() => {
+    const user = db.prepare('SELECT tokens, blocked FROM users WHERE id = ?').get(req.user.id);
+    if (user.blocked) throw fail(403, 'Sua conta está bloqueada.');
+    // Roleta Lendária no ar? usa os prêmios dela e o custo dela
+    const legendary = !!events.legendUntil() && events.legendaryPrizes().length > 0;
+    const kind = legendary ? 'legendary' : 'normal', cost = legendary ? events.legendConfig().cost : 1;
+    if (user.tokens < cost * count) throw fail(400, count > 1
+      ? `Para ${count} giros você precisa de ${cost * count} coins (você tem ${user.tokens}).`
+      : legendary ? `A Roleta Lendária custa ${cost} coins por giro.` : 'Você não tem coins para girar.');
+    let prizes = wheelPrizes(kind);
+    if (!prizes.length || prizes.reduce((s, p) => s + p.probability, 0) <= 0) throw fail(503, 'A roleta está sem prêmios no momento.');
+    const wheel = prizes.map(publicPrize);   // a roleta como estava na hora (a animação para no lugar certo)
+    const results = [];
+    for (let i = 0; i < count; i++) {
+      if (i) prizes = wheelPrizes(kind);
       const total = prizes.reduce((s, p) => s + p.probability, 0);
-      if (!prizes.length || total <= 0) throw fail(503, 'A roleta está sem prêmios no momento.');
-
+      if (!prizes.length || total <= 0) break;   // acabou o estoque de tudo: cobra só os giros feitos
       // sorteio ponderado com gerador criptográfico
       let r = (crypto.randomInt(0, 1_000_000_000) / 1_000_000_000) * total;
       let prize = prizes[prizes.length - 1];
       for (const p of prizes) { if (r < p.probability) { prize = p; break; } r -= p.probability; }
-
-      // só desconta se ainda houver token (evita saldo negativo com cliques simultâneos)
-      const dec = db.prepare('UPDATE users SET tokens = tokens - ? WHERE id = ? AND tokens >= ?').run(cost, req.user.id, cost);
-      if (!dec.changes) throw fail(400, 'Você não tem coins para girar.');
       if (prize.quantity !== null) db.prepare('UPDATE prizes SET quantity = quantity - 1 WHERE id = ? AND quantity > 0').run(prize.id);
       const code = prize.is_loss ? null : af.redeemCode();
       const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device, legendary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device, legendary ? 1 : 0);
       const spin = { id: Number(ins.lastInsertRowid), code, prize_name: prize.name, is_loss: prize.is_loss };
+      results.push({ prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss, big: !!prize.big && !prize.is_loss }, code, redeem: redeemFor(req.user, spin) });
+    }
+    // só desconta se ainda houver coins (cliques simultâneos não deixam o saldo negativo)
+    const charge = cost * results.length;
+    if (!db.prepare('UPDATE users SET tokens = tokens - ? WHERE id = ? AND tokens >= ?').run(charge, req.user.id, charge).changes)
+      throw fail(400, 'Você não tem coins para girar.');
+    return { results, wheel, legendary, cost, tokens: user.tokens - charge };
+  });
+}
+// aviso para o admin: prêmios para entregar
+function notifyPrizes(req, b) {
+  const won = b.results.filter(x => !x.prize.is_loss);
+  if (!won.length) return;
+  if (won.length === 1) return activity.add('prize_won', { link: 'spins:' + won[0].code, title: `🏆 ${req.user.name} ganhou ${won[0].prize.name}`,
+    body: `Código do resgate ${won[0].code}${b.legendary ? ' · Roleta Lendária' : ''}. Entregue quando o ganhador chamar.` });
+  activity.add('prize_won', { link: 'spins:' + req.user.email, title: `🏆 ${req.user.name} ganhou ${won.length} prêmios em ${b.results.length} giros`,
+    body: won.map(w => `${w.prize.name} (${w.code})`).join(', ').slice(0, 280) });
+}
+const spinError = (res, e) => { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao girar a roleta.' }); if (!e.status) console.error(e); };
 
-      // devolve a lista exatamente como estava na hora do giro para a animação parar no lugar certo
-      return {
-        prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss, big: !!prize.big && !prize.is_loss },
-        wheel: prizes.map(publicPrize),
-        legendary, cost,
-        tokens: user.tokens - cost,
-        code,
-        redeem: redeemFor(req.user, spin),
-      };
-    });
+app.post('/api/spin', af.limit('spin', 60, 60_000), requireUser, (req, res) => {
+  const wait = af.spinCooldown(req.user.id);
+  if (wait) return res.status(429).json({ error: `Aguarde ${wait}s para girar de novo.`, wait });
+  try {
+    const b = spinBatch(req, 1), one = b.results[0];
     af.touchDevice(req.user.id, req);
-    if (!result.prize.is_loss)   // aviso para o admin: prêmio para entregar
-      activity.add('prize_won', { link: 'spins:' + result.code, title: `🏆 ${req.user.name} ganhou ${result.prize.name}`,
-        body: `Código do resgate ${result.code}${result.legendary ? ' · Roleta Lendária' : ''}. Entregue quando o ganhador chamar.` });
-    res.json(result);
-  } catch (e) {
-    res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao girar a roleta.' });
-    if (!e.status) console.error(e);
-  }
+    notifyPrizes(req, b);
+    res.json({ prize: one.prize, wheel: b.wheel, legendary: b.legendary, cost: b.cost, tokens: b.tokens, code: one.code, redeem: one.redeem });
+  } catch (e) { spinError(res, e); }
+});
+
+// giro múltiplo (x5, x10, x50): vários giros num toque, com um resumo no fim
+app.post('/api/spin/multi', af.limit('spin_multi', 20, 60_000), requireUser, (req, res) => {
+  const count = Number(req.body?.count);
+  if (!Number.isInteger(count) || count < 2 || count > MAX_MULTI) return res.status(400).json({ error: `Escolha de 2 a ${MAX_MULTI} giros.` });
+  const wait = af.spinCooldown(req.user.id);
+  if (wait) return res.status(429).json({ error: `Aguarde ${wait}s para girar de novo.`, wait });
+  try {
+    const b = spinBatch(req, count);
+    af.touchDevice(req.user.id, req);
+    notifyPrizes(req, b);
+    res.json({ ...b, count: b.results.length });
+  } catch (e) { spinError(res, e); }
 });
 
 // ---------- admin: login em 2 etapas (senha + Google Authenticator) ----------

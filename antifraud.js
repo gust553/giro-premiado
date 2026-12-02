@@ -6,7 +6,7 @@ const num = (v, d) => (Number.isFinite(Number(v)) && v !== undefined && v !== ''
 const CFG = {
   maxAccountsPerIp24h: num(process.env.MAX_ACCOUNTS_PER_IP_24H, 5),
   maxAccountsPerDevice: num(process.env.MAX_ACCOUNTS_PER_DEVICE, 2),
-  spinCooldownMs: num(process.env.SPIN_COOLDOWN_SECONDS, 5) * 1000,
+  spinCooldownMs: num(process.env.SPIN_COOLDOWN_SECONDS, 2) * 1000,   // (2 s: dá para o giro automático, que leva ~3 s por giro)
   loginMaxFails: num(process.env.LOGIN_MAX_FAILS, 5),
   loginLockMinutes: num(process.env.LOGIN_LOCK_MINUTES, 15),
 };
