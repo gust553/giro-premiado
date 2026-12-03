@@ -145,6 +145,7 @@ addColumn('users', 'ref_progress', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'ref_cycles', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'ref_balance', 'REAL NOT NULL DEFAULT 0');  // fração de token acumulada (modo %)
 addColumn('users', 'ref_earned', 'REAL NOT NULL DEFAULT 0');   // total ganho com convites
+addColumn('users', 'sv', 'INTEGER NOT NULL DEFAULT 0');           // versão da sessão: muda quando o admin troca a senha (desconecta os aparelhos)
 db.exec(`
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ref_code ON users(ref_code);
 CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users(referred_by);

@@ -1054,3 +1054,12 @@ html, body { overflow-x: clip; }
 .net-list { list-style: none; margin: 8px 0 4px; padding: 0; font-size: 13px; }
 .net-list li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .net-list { max-height: 340px; overflow-y: auto; padding-right: 6px; }
+/* admin: editar dados do jogador */
+.user-edit { padding: 14px 4px 6px; display: flex; flex-direction: column; gap: 14px; }
+.user-edit h4 { margin: 0; }
+.ue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.user-edit label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.user-edit label.check { flex-direction: row; align-items: center; gap: 8px; }
+.ue-pass .row input { flex: 1; min-width: 0; }
+.ue-done { padding: 12px 14px; border-radius: 12px; background: rgba(52,211,154,.08); border: 1px solid rgba(52,211,154,.35); }
+.ue-done code { font-size: 16px; padding: 2px 8px; }

@@ -203,6 +203,7 @@ async function loadUsers() {
     <td><div class="row">
       <button class="btn sm ${u.verified ? 'ghost' : 'primary'}" data-act="verify">${u.verified ? 'Remover aprovação' : 'Aprovar conta'}</button>
       <button class="btn sm ${u.blocked ? 'ghost' : 'danger'}" data-act="block">${u.blocked ? 'Desbloquear' : 'Bloquear'}</button>
+      <button class="btn sm" data-act="edit">Editar dados / senha</button>
     </div></td>
   </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum usuário encontrado.</td></tr>';
   loadStats();
@@ -212,6 +213,7 @@ $('#usersBody').onclick = async e => {
   const btn = e.target.closest('button[data-act]'); if (!btn) return;
   const tr = btn.closest('tr'), id = tr.dataset.id, act = btn.dataset.act;
   const u = { verified: tr.dataset.verified === '1', blocked: tr.dataset.blocked === '1' };
+  if (act === 'edit') return openUserEdit(tr);
   try {
     if (act === 'add' || act === 'sub') {
       const n = parseInt(tr.querySelector('.tok-input').value, 10);
@@ -232,6 +234,60 @@ $('#usersBody').onclick = async e => {
     loadUsers();
   } catch (err) { alert(err.message); }
 };
+
+// ---------- editar dados do jogador / trocar senha ----------
+// senha fácil de ditar (sem 0/O, 1/l): 3 blocos de 4
+function newPassword() {
+  const A = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint32Array(12));
+  return [...r].map(x => A[x % A.length]).join('').replace(/(.{4})(?=.)/g, '$1-');
+}
+async function openUserEdit(tr) {
+  const open = tr.nextElementSibling?.classList.contains('edit-row');
+  document.querySelectorAll('#usersBody .edit-row').forEach(r => r.remove());
+  if (open) return;
+  let u; try { u = await api(`/api/admin/users/${tr.dataset.id}/profile`); } catch (err) { return alert(err.message); }
+  tr.insertAdjacentHTML('afterend', `<tr class="edit-row"><td colspan="7"><form class="user-edit" autocomplete="off">
+    <h4>Editar dados de ${esc(u.name)}</h4>
+    <div class="ue-grid">
+      <label>Nome<input name="name" value="${esc(u.name)}" maxlength="80" required></label>
+      <label>E-mail<input name="email" type="email" value="${esc(u.email)}" maxlength="120" required></label>
+      <label>Telefone (DDD + número)<input name="phone" value="${esc(u.phone)}" inputmode="tel" required></label>
+      <label>ID da plataforma<input name="platform_id" value="${esc(u.platform_id || '')}" placeholder="(vazio = sem ID)"></label>
+    </div>
+    <div class="ue-pass">
+      <label>Nova senha <small class="hint">(deixe vazio para não trocar)</small>
+        <div class="row"><input name="password" minlength="8" maxlength="200" placeholder="mínimo 8 caracteres" autocomplete="new-password"><button type="button" class="btn sm" data-ue="gen">Gerar senha</button></div></label>
+      <label class="check"><input type="checkbox" name="logoutAll" checked> Desconectar a conta dos aparelhos onde já está logada (recomendado)</label>
+    </div>
+    <div class="row"><button class="btn primary">Salvar</button><button type="button" class="btn ghost" data-ue="cancel">Cancelar</button><span class="msg" data-ue="msg"></span></div>
+    <div class="ue-done hidden" data-ue="done"></div>
+  </form></td></tr>`);
+  const row = tr.nextElementSibling, f = row.querySelector('form'), msg = row.querySelector('[data-ue=msg]');
+  row.querySelector('[data-ue=gen]').onclick = () => { f.password.value = newPassword(); f.password.type = 'text'; };
+  row.querySelector('[data-ue=cancel]').onclick = () => row.remove();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = f.querySelector('button.primary'); btn.disabled = true; msg.className = 'msg'; msg.textContent = '';
+    const pass = f.password.value.trim();
+    try {
+      const r = await api(`/api/admin/users/${tr.dataset.id}/profile`, { method: 'PUT', body: {
+        name: f.name.value, email: f.email.value, phone: f.phone.value, platform_id: f.platform_id.value, password: pass || undefined, logoutAll: f.logoutAll.checked } });
+      msg.className = 'msg ok'; msg.textContent = r.changed.length ? '  Salvo: ' + r.changed.join(', ') : '  Nada mudou.';
+      if (pass) {
+        const done = row.querySelector('[data-ue=done]'); done.classList.remove('hidden');
+        done.innerHTML = `<b>Senha nova de ${esc(r.user.name)}:</b> <code>${esc(pass)}</code> <button type="button" class="btn sm" data-ue="copy">Copiar</button>
+          <p class="hint">Envie para o jogador (e-mail de login: <b>${esc(r.user.email)}</b>). Ela não aparece de novo depois que você fechar.</p>`;
+        done.querySelector('[data-ue=copy]').onclick = async ev => { try { await navigator.clipboard.writeText(pass); ev.target.textContent = 'Copiado!'; } catch { ev.target.textContent = 'Selecione e copie'; } };
+        f.password.value = '';
+      }
+      const cells = tr.children;
+      cells[0].querySelector('b').textContent = r.user.name;
+      cells[1].innerHTML = `${esc(r.user.email)}<br><small class="hint">${esc(fmtPhone(r.user.phone))}</small>`;
+      cells[2].innerHTML = r.user.platform_id ? `<code>${esc(r.user.platform_id)}</code>` : '<span class="hint">—</span>';
+    } catch (err) { msg.className = 'msg err'; msg.textContent = '  ' + err.message; }
+    btn.disabled = false;
+  };
+}
 
 // ---------- prêmios ----------
 // prévia da roleta: desenhada com o mesmo código da roleta dos jogadores
@@ -442,6 +498,7 @@ const EVENT_NAMES = {
   purchase_paid: ['Compra paga', 'ok'], purchase_rejected: ['Compra recusada', 'bad'], purchase_mismatch: ['Pagamento não confere', 'bad'],
   mp_webhook_invalid: ['Aviso falso do Mercado Pago', 'bad'],
   admin_2fa_reset: ['2FA do admin resetado', 'wait'], admin_backup: ['Backup feito/baixado', 'ok'], admin_logout_all: ['Admin saiu de todos', 'ok'],
+  user_edited_by_admin: ['Dados do jogador alterados pelo admin', 'wait'],
   referral_review: ['Convite suspeito (em análise)', 'wait'], referral_approved: ['Convite aprovado', 'ok'],
   referral_rejected: ['Convite recusado', 'bad'],
   code_invalid: ['Código de coins errado', 'wait'],

@@ -139,6 +139,7 @@ function requireUser(req, res, next) {
   if (!p || p.role !== 'user') return res.status(401).json({ error: 'Faça login para continuar.' });
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(p.id);
   if (!user) return res.status(401).json({ error: 'Conta não encontrada.' });
+  if ((p.sv || 0) !== (user.sv || 0)) { res.clearCookie('session'); return res.status(401).json({ error: 'Sua sessão expirou. Entre de novo.' }); }
   if (user.blocked) { res.clearCookie('session'); return res.status(403).json({ error: 'Sua conta está bloqueada.' }); }
   req.user = user;
   next();
@@ -282,7 +283,7 @@ app.post('/api/register', af.limit('register', 15, 3600_000), (req, res) => {
     if (suspicious) af.logEvent('auto_approval_held', { req, userId: id, detail: 'mesmo aparelho ou rede de outra conta recente' });
     else approveUser(id, req);
   }
-  sign({ id, role: 'user' }, res, 'session', 24 * 7);
+  sign({ id, role: 'user', sv: 0 }, res, 'session', 24 * 7);
   res.json({ ok: true });
 });
 
@@ -300,7 +301,7 @@ app.post('/api/login', af.limit('login', 20, 900_000), (req, res) => {
   }
   if (user.blocked) return res.status(403).json({ error: 'Sua conta está bloqueada.' });
   af.loginOk(user, req);
-  sign({ id: user.id, role: 'user' }, res, 'session', 24 * 7);
+  sign({ id: user.id, role: 'user', sv: user.sv || 0 }, res, 'session', 24 * 7);
   res.json({ ok: true });
 });
 
@@ -611,6 +612,52 @@ app.patch('/api/admin/users/:id', (req, res) => {
     af.logEvent(blocked ? 'user_blocked' : 'user_unblocked', { req, userId: user.id });
   }
   res.json({ ok: true, referral });
+});
+
+// editar os dados de um jogador (nome, e-mail, telefone, ID da plataforma) e trocar a senha de quem esqueceu
+app.get('/api/admin/users/:id/profile', (req, res) => {
+  const u = db.prepare('SELECT id, name, email, phone, platform_id FROM users WHERE id = ?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado.' });
+  res.json(u);
+});
+app.put('/api/admin/users/:id/profile', (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+  const b = req.body || {};
+  const name = String(b.name ?? user.name).trim().replace(/\s+/g, ' ');
+  const email = String(b.email ?? user.email).trim().toLowerCase();
+  let phone = String(b.phone ?? user.phone).replace(/\D/g, '');
+  const pid = b.platform_id === undefined ? user.platform_id : (String(b.platform_id || '').trim() || null);
+  const password = b.password ? String(b.password) : '';
+  if (name.length < 3 || name.length > 80 || !/^[\p{L}' .-]+$/u.test(name)) return res.status(400).json({ error: 'Nome inválido (de 3 a 80 letras).' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return res.status(400).json({ error: 'E-mail inválido.' });
+  if (phone.startsWith('55') && phone.length >= 12) phone = phone.slice(2);
+  if (!/^[1-9]{2}9?\d{8}$/.test(phone)) return res.status(400).json({ error: 'Telefone inválido. Use DDD + número.' });
+  if (pid !== null && !/^[\w.@-]{2,64}$/.test(pid)) return res.status(400).json({ error: 'ID da plataforma inválido.' });
+  if (password && (password.length < 8 || password.length > 200)) return res.status(400).json({ error: 'A nova senha precisa ter pelo menos 8 caracteres.' });
+  if (db.prepare('SELECT 1 FROM users WHERE (email = ? OR email_canon = ?) AND id <> ?').get(email, canonEmail(email), user.id))
+    return res.status(409).json({ error: 'Este e-mail já é de outra conta.' });
+  if (db.prepare('SELECT 1 FROM users WHERE phone = ? AND id <> ?').get(phone, user.id)) return res.status(409).json({ error: 'Este telefone já é de outra conta.' });
+  if (pid && db.prepare('SELECT 1 FROM users WHERE platform_id = ? COLLATE NOCASE AND id <> ?').get(pid, user.id))
+    return res.status(409).json({ error: 'Este ID da plataforma já é de outra conta.' });
+  const changed = [];
+  if (name !== user.name) changed.push('nome');
+  if (email !== user.email) changed.push('e-mail');
+  if (phone !== user.phone) changed.push('telefone');
+  if ((pid || null) !== (user.platform_id || null)) changed.push('ID da plataforma');
+  const logout = !!password && b.logoutAll !== false;
+  tx(() => {
+    db.prepare('UPDATE users SET name = ?, email = ?, email_canon = ?, phone = ?, platform_id = ? WHERE id = ?')
+      .run(name, email, canonEmail(email), phone, pid, user.id);
+    if (password) {
+      // senha nova: destrava a conta (se travou por senha errada) e, por padrão, desconecta todos os aparelhos
+      db.prepare(`UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL${logout ? ', sv = sv + 1' : ''} WHERE id = ?`)
+        .run(bcrypt.hashSync(password, 10), user.id);
+      changed.push('senha');
+    }
+  });
+  if (changed.length) af.logEvent('user_edited_by_admin', { req, userId: user.id, detail: changed.join(', ') + (logout ? ' · aparelhos desconectados' : '') });
+  res.json({ ok: true, changed, user: db.prepare('SELECT id, name, email, phone, platform_id FROM users WHERE id = ?').get(user.id) });
 });
 
 app.post('/api/admin/users/:id/tokens', (req, res) => {
