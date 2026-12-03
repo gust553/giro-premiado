@@ -255,7 +255,6 @@
           <div><label>Cidade</label><input name="pixCity" maxlength="15" placeholder="Ex.: Sao Paulo"></div>
         </div>
         <div id="mpCfg" class="mp-box"></div>
-        <label class="check"><input type="checkbox" name="affiliateOnPurchase"> Compras também geram comissão para afiliados (modo % por níveis)</label>
         <button class="btn primary" style="margin-top:14px">Salvar</button>
         <span id="shopMsg" class="msg"></span>
       </form>
@@ -483,7 +482,7 @@
       <form id="affForm">
         <div class="mode-pick">
           <label class="mode-opt"><input type="radio" name="mode" value="off"><span><b>Desativado</b><small>Ninguém vê o programa de convites.</small></span></label>
-          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>Barra de presentes</b><small>Cada convidado aprovado enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos coins vale. Ao completar, recomeça.</small></span></label>
+          <label class="mode-opt"><input type="radio" name="mode" value="bar"><span><b>Barra de presentes</b><small>Cada convidado que fizer a <b>1ª compra</b> enche 1 casa (até 10). Você escolhe em quais casas tem presente e quantos coins vale. Ao completar, recomeça.</small></span></label>
           <label class="mode-opt"><input type="radio" name="mode" value="percent"><span><b>Porcentagem por níveis</b><small>Quando você dá coins a alguém, quem convidou ganha uma % disso — e quem convidou esse também, até 6 níveis.</small></span></label>
         </div>
 
@@ -492,13 +491,13 @@
           <div class="cfg-grid" id="barInputs"></div>
         </div>
         <div id="lvlCfg" class="hidden">
-          <h4>Porcentagem por nível <span class="hint">(sobre os coins que o convidado recebe de você)</span></h4>
+          <h4>Porcentagem por nível <span class="hint">(sobre os coins que o convidado compra)</span></h4>
           <div class="cfg-grid six" id="lvlInputs"></div>
           <div class="hint" id="lvlExample"></div>
         </div>
 
         <label class="check"><input type="checkbox" name="reviewSameIp"> Mandar para análise convites feitos na <b>mesma rede (IP)</b> de quem convidou</label>
-        <div class="hint">Convites no <b>mesmo aparelho</b> sempre vão para análise. Todo convite só vale depois que você <b>aprova a conta</b> do convidado.</div>
+        <div class="hint">Convites no <b>mesmo aparelho</b> sempre vão para análise. Todo convite só vale depois que a conta do convidado é <b>aprovada</b>, e só dá recompensa quando ele <b>faz uma compra paga</b>. Coins que você dá manualmente não geram recompensa para ninguém.</div>
         <button class="btn primary" style="margin-top:14px">Salvar</button>
         <span id="affMsg" class="msg"></span>
       </form>

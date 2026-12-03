@@ -706,7 +706,6 @@ async function loadShop() {
   f.enabled.checked = c.enabled;
   f.querySelector(`[name=method][value=${c.method}]`).checked = true;
   f.pixKeyType.value = c.pixKeyType; f.pixKey.value = c.pixKey; f.pixName.value = c.pixName; f.pixCity.value = c.pixCity;
-  f.affiliateOnPurchase.checked = c.affiliateOnPurchase;
   const hook = (c.publicUrl || location.origin).replace(/\/$/, '') + '/api/webhooks/mercadopago';
   $('#mpCfg').innerHTML = c.mpConfigured
     ? `<p>Mercado Pago conectado.${c.publicUrl ? '' : ' <b>Falta PUBLIC_URL</b>: sem ela os coins ainda caem (o site confere o pagamento enquanto o jogador está na tela), mas o aviso automático não chega.'}</p>
@@ -733,8 +732,7 @@ $('#shopForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   const body = { enabled: f.enabled.checked, method: f.querySelector('[name=method]:checked')?.value,
-    pixKeyType: f.pixKeyType.value, pixKey: f.pixKey.value, pixName: f.pixName.value, pixCity: f.pixCity.value,
-    affiliateOnPurchase: f.affiliateOnPurchase.checked };
+    pixKeyType: f.pixKeyType.value, pixKey: f.pixKey.value, pixName: f.pixName.value, pixCity: f.pixCity.value };
   try {
     await api('/api/admin/shop/config', { method: 'PUT', body });
     $('#shopMsg').className = 'msg ok'; $('#shopMsg').textContent = '  Salvo!';

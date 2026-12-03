@@ -42,6 +42,13 @@ function newRefCode() {
     if (!db.prepare('SELECT 1 FROM users WHERE ref_code = ?').get(c)) return c;
   }
 }
+// barra de presentes: marca o convidado que já encheu a casa dele (só acontece na 1ª compra paga).
+// Na criação da coluna, os convites que já contavam (regra antiga) ficam marcados, para não pagar duas vezes.
+if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'ref_bar_done')) {
+  db.exec('ALTER TABLE users ADD COLUMN ref_bar_done INTEGER NOT NULL DEFAULT 0');
+  db.exec("UPDATE users SET ref_bar_done = 1 WHERE ref_status = 'counted'");
+}
+
 // contas antigas sem código ganham um
 for (const u of db.prepare('SELECT id FROM users WHERE ref_code IS NULL').all())
   db.prepare('UPDATE users SET ref_code = ? WHERE id = ?').run(newRefCode(), u.id);
@@ -67,19 +74,35 @@ function credit(userId, amount, { fromUserId, mode, level }) {
     .run(userId, fromUserId, mode, level, amount);
 }
 
-// Convidado validado: avança a barra de quem convidou (modo barra)
+// Convidado validado (conta aprovada e passou no antifraude). Recompensa nenhuma ainda: só depois que ele comprar.
 function countReferral(invitee) {
   db.prepare("UPDATE users SET ref_status = 'counted' WHERE id = ?").run(invitee.id);
+  tryBar(invitee.id);   // se ele já tinha comprado antes de ser validado, a casa enche agora
+}
+
+const hasPaid = id => !!db.prepare("SELECT 1 FROM orders WHERE user_id = ? AND status = 'paid' LIMIT 1").get(id);
+
+// Modo barra: a casa de quem convidou só enche quando o convidado validado faz a 1ª compra paga (uma vez por convidado)
+function tryBar(inviteeId) {
   const cfg = getConfig();
   if (cfg.mode !== 'bar') return;
-  const ref = db.prepare('SELECT * FROM users WHERE id = ?').get(invitee.referred_by);
+  const u = db.prepare('SELECT id, referred_by, ref_status, ref_bar_done FROM users WHERE id = ?').get(inviteeId);
+  if (!u || !u.referred_by || u.ref_status !== 'counted' || u.ref_bar_done || !hasPaid(u.id)) return;
+  const ref = db.prepare('SELECT * FROM users WHERE id = ?').get(u.referred_by);
   if (!ref || ref.blocked) return;
+  db.prepare('UPDATE users SET ref_bar_done = 1 WHERE id = ?').run(u.id);
   const step = ref.ref_progress + 1;          // 1..10
   const gift = cfg.bar[step - 1] || 0;
   const done = step >= BAR_STEPS;
   db.prepare('UPDATE users SET ref_progress = ?, ref_cycles = ref_cycles + ? WHERE id = ?')
     .run(done ? 0 : step, done ? 1 : 0, ref.id);
-  if (gift > 0) credit(ref.id, gift, { fromUserId: invitee.id, mode: 'bar', level: step });
+  if (gift > 0) credit(ref.id, gift, { fromUserId: u.id, mode: 'bar', level: step });
+}
+
+// Compra paga: única coisa que gera recompensa de convite (barra na 1ª compra; % em toda compra)
+function onPurchase(userId, coins) {
+  tryBar(userId);
+  onTokensGranted(userId, coins);
 }
 
 // Chamado quando o admin verifica o ID do convidado
@@ -108,7 +131,7 @@ function review(userId, approve, req) {
   return true;
 }
 
-// Modo %: quando o admin dá tokens a alguém, a rede acima ganha a % de cada nível
+// Modo %: quando o convidado compra coins, a rede acima ganha a % de cada nível (coins dados pelo admin não contam)
 function onTokensGranted(userId, amount) {
   const cfg = getConfig();
   if (cfg.mode !== 'percent' || amount <= 0) return;
@@ -223,4 +246,4 @@ function adminOverview() {
   };
 }
 
-module.exports = { network, adminNetwork, PLAYER_LEVELS, getConfig, setConfig, newRefCode, findByCode, onVerified, onTokensGranted, review, userSummary, adminOverview, firstName, MAX_LEVELS, BAR_STEPS };
+module.exports = { onPurchase, network, adminNetwork, PLAYER_LEVELS, getConfig, setConfig, newRefCode, findByCode, onVerified, onTokensGranted, review, userSummary, adminOverview, firstName, MAX_LEVELS, BAR_STEPS };

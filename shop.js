@@ -204,7 +204,7 @@ function markPaid(orderId, how, req) {
     db.prepare("UPDATE orders SET status = 'paid', paid_at = datetime('now'), note = ? WHERE id = ?").run(how, o.id);
     db.prepare('UPDATE users SET tokens = tokens + ? WHERE id = ?').run(o.tokens, o.user_id);
     db.prepare('INSERT INTO token_log (user_id, amount, reason) VALUES (?, ?, ?)').run(o.user_id, o.tokens, `compra ${o.code}`);
-    if (getConfig().affiliateOnPurchase) aff.onTokensGranted(o.user_id, o.tokens);
+    aff.onPurchase(o.user_id, o.tokens);   // recompensas de convite só saem de compras pagas
     af.logEvent('purchase_paid', { req, userId: o.user_id, detail: `${o.code} · ${o.tokens} coins · R$ ${(o.amount_cents / 100).toFixed(2)} · ${how}` });
     setImmediate(() => push.toUser(o.user_id, { title: 'Pagamento confirmado!', body: `+${o.tokens} coins já estão no seu saldo. Boa sorte!`, url: '/', tag: 'order-' + o.code }).catch(() => {}));
     return true;

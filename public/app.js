@@ -136,7 +136,7 @@ function toast(msg, icon = 'sparkles') {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add('hidden'), 5000);
 }
 
-const STATUS = { pending: ['aguardando aprovação', 'wait'], counted: ['valeu!', 'ok'], review: ['em análise', 'info'], rejected: ['não aprovado', 'bad'] };
+const STATUS = { pending: ['aguardando aprovação', 'wait'], counted: ['aprovado', 'ok'], review: ['em análise', 'info'], rejected: ['não aprovado', 'bad'] };
 
 async function loadAffiliate() {
   let a;
@@ -152,7 +152,7 @@ async function loadAffiliate() {
   $('#affBar').classList.toggle('hidden', a.mode !== 'bar');
   $('#affLevels').classList.toggle('hidden', a.mode !== 'percent');
   if (a.mode === 'bar') {
-    $('#affLead').textContent = 'Cada amigo convidado e aprovado preenche uma casa da barra. Nas casas com presente, você ganha coins na hora. Ao completar 10, a barra recomeça.';
+    $('#affLead').textContent = 'Cada amigo convidado preenche uma casa da barra quando faz a primeira compra. Nas casas com presente, você ganha coins na hora. Ao completar 10, a barra recomeça.';
     $('#barCount').textContent = a.progress;
     $('#barCycles').textContent = a.cycles ? `${a.cycles} ${a.cycles === 1 ? 'barra completa' : 'barras completas'}` : '';
     $('#giftBar').innerHTML = a.bar.map((g, i) => {
@@ -161,10 +161,10 @@ async function loadAffiliate() {
     }).join('');
     const nextGift = a.bar.findIndex((g, i) => i >= a.progress && g > 0);
     $('#barNext').textContent = nextGift >= 0
-      ? `Faltam ${nextGift - a.progress + 1} convite(s) para ganhar +${a.bar[nextGift]} coin(s).`
+      ? `Faltam ${nextGift - a.progress + 1} convidado(s) fazerem a primeira compra para você ganhar +${a.bar[nextGift]} coin(s).`
       : 'Complete a barra para recomeçar e ganhar de novo!';
   } else {
-    $('#affLead').textContent = 'Ganhe uma parte dos coins dos seus convidados e também dos convidados deles, até o 3º nível.';
+    $('#affLead').textContent = 'Ganhe uma parte dos coins que seus convidados compram, e também dos convidados deles, até o 3º nível.';
     $('#levelsBody').innerHTML = a.levels.map((p, i) => `<tr><td>${i + 1}º</td><td>${p > 0 ? String(p).replace('.', ',') + '%' : '—'}</td><td>${a.levelCounts[i]}</td></tr>`).join('');
   }
   if (!$('#invModal').classList.contains('hidden')) paintInvites();
@@ -213,7 +213,7 @@ function paintInvites() {
   $('#invShare').classList.toggle('hidden', !navigator.share);
   $('#invLead').textContent = a.mode === 'percent'
     ? 'Ganhe uma parte dos coins que seus convidados compram, e também dos convidados deles, até o 3º nível.'
-    : a.mode === 'bar' ? 'Cada amigo convidado e aprovado preenche uma casa da sua barra de presentes.' : 'Envie seu link: quem se cadastrar por ele fica registrado como seu convidado. As recompensas por convite estão pausadas no momento.';
+    : a.mode === 'bar' ? 'Cada amigo convidado preenche uma casa da sua barra de presentes quando faz a primeira compra.' : 'Envie seu link: quem se cadastrar por ele fica registrado como seu convidado. As recompensas por convite estão pausadas no momento.';
   $('#invCopyMsg').textContent = '';
   $('#invStats').innerHTML = [
     ['Convidados', st.invited], ['Aprovados', st.counted], ['Compraram', st.buyers], ['Total comprado', brl(st.spent_cents)],

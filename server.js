@@ -631,7 +631,7 @@ app.post('/api/admin/users/:id/tokens', (req, res) => {
       db.prepare('UPDATE users SET tokens = ? WHERE id = ?').run(next, user.id);
       db.prepare('INSERT INTO token_log (user_id, amount, reason) VALUES (?, ?, ?)')
         .run(user.id, next - user.tokens, String(req.body?.reason || '').slice(0, 200) || null);
-      if (amount > 0) aff.onTokensGranted(user.id, amount); // modo %: rede acima ganha a sua parte
+      // (coins dados pelo admin ficam só com o jogador: não geram % para quem convidou)
       return next;
     });
     res.json({ ok: true, tokens });
