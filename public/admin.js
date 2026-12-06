@@ -650,6 +650,7 @@ async function loadSignup() {
   const cfg = await api('/api/admin/settings');
   $('#pidToggle').checked = cfg.require_platform_id;
   $('#approvalToggle').checked = cfg.require_approval;
+  $('#winnersToggle').checked = cfg.show_winners;
   loadBackupStatus(); loadNotify();
 }
 // ---------- avisos no celular do admin ----------
@@ -728,6 +729,13 @@ $('#approvalToggle').onchange = async e => {
       : 'Contas novas agora entram aprovadas automaticamente.' + (r.pending ? ` ${r.pending === 1 ? 'A conta que já estava pendente continua' : `As ${r.pending} contas que já estavam pendentes continuam`} aguardando você na aba Usuários.` : '');
     loadStats();
   } catch (err) { $('#signupMsg').className = 'msg err'; $('#signupMsg').textContent = err.message; e.target.checked = !e.target.checked; }
+};
+$('#winnersToggle').onchange = async e => {
+  try {
+    const r = await api('/api/admin/settings/winners', { method: 'PUT', body: { show_winners: e.target.checked } });
+    $('#winnersMsg').className = 'msg ok';
+    $('#winnersMsg').textContent = r.show_winners ? 'O letreiro AO VIVO voltou a aparecer no site.' : 'O letreiro AO VIVO foi escondido do site.';
+  } catch (err) { $('#winnersMsg').className = 'msg err'; $('#winnersMsg').textContent = err.message; e.target.checked = !e.target.checked; }
 };
 $('#pidToggle').onchange = async e => {
   try {

@@ -155,7 +155,8 @@ function requireAdmin(req, res, next) {
 
 // ID da plataforma: pedido no cadastro só quando ativado no admin
 const pidRequired = () => getSetting('require_platform_id', '1') === '1';
-const approvalRequired = () => getSetting('require_approval', '1') === '1';   // 0 = contas novas já entram aprovadas
+const approvalRequired = () => getSetting('require_approval', '1') === '1';
+const winnersShown = () => getSetting('show_winners', '0') === '1';   // letreiro "AO VIVO" com os últimos ganhadores (desligado por padrão)   // 0 = contas novas já entram aprovadas
 
 // e-mail canônico: ignora "+apelido" e, no Gmail, os pontos (maria+1@gmail.com = m.aria@gmail.com = maria@gmail.com)
 function canonEmail(e) {
@@ -326,6 +327,7 @@ app.post('/api/gift/:id/claim', af.limit('gift_claim', 20, 60_000), requireUser,
 
 // Últimos ganhadores (nome abreviado) para o letreiro da página
 app.get('/api/winners', (req, res) => {
+  if (!winnersShown()) return res.json([]);
   const rows = db.prepare(`SELECT s.prize_name, s.created_at, u.name FROM spins s JOIN users u ON u.id = s.user_id
     WHERE s.is_loss = 0 ORDER BY s.id DESC LIMIT 15`).all();
   res.json(rows.map(r => {
@@ -935,8 +937,14 @@ app.delete('/api/admin/prizes/:id', (req, res) => {
 // configuração do resgate
 app.get('/api/admin/settings', (req, res) => {
   res.json({ redeem_channel: getSetting('redeem_channel', 'none'), redeem_link: getSetting('redeem_link', ''),
-             require_platform_id: pidRequired(), require_approval: approvalRequired(),
+             require_platform_id: pidRequired(), require_approval: approvalRequired(), show_winners: winnersShown(),
              pending: db.prepare('SELECT COUNT(*) c FROM users WHERE verified = 0 AND blocked = 0').get().c });
+});
+
+// letreiro de ganhadores ao vivo no topo do site
+app.put('/api/admin/settings/winners', (req, res) => {
+  setSetting('show_winners', (req.body || {}).show_winners ? '1' : '0');
+  res.json({ ok: true, show_winners: winnersShown() });
 });
 
 // cadastro: pedir ou não o ID da plataforma e aprovar ou não as contas manualmente
