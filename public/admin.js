@@ -76,6 +76,7 @@ function announce(items) {
   if (tab === 'shop' && [...types].some(x => x.startsWith('order'))) loadShop();
   if (tab === 'users' && types.has('signup')) loadUsers();
   if (tab === 'spins' && types.has('prize_won')) loadSpins();
+  if (tab === 'support' && types.has('support')) saRefresh();
 }
 let actx = null;
 addEventListener('pointerdown', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {} }, { capture: true });
@@ -93,6 +94,7 @@ function openLink(link) {
   if (tab === 'shop' && arg) { $('#orderFilter').value = ''; $('#orderSearch').value = arg; }
   if (tab === 'users') $('#userSearch').value = arg || '';
   if (tab === 'spins') { $('#spinSearch').value = arg || ''; $('#onlyPending').checked = false; }
+  if (tab === 'support') sa.pendingOpen = Number(arg) || null;
   const btn = document.querySelector(`.admin-tabs button[data-tab="${tab}"]`);
   if (btn) { btn.click(); setTimeout(() => document.querySelector(`[data-panel="${tab}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); }
   closeActivity();
@@ -164,7 +166,8 @@ document.querySelectorAll('.admin-tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.admin-tabs button').forEach(x => x.classList.toggle('active', x === b));
   b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });   // celular: aba escolhida fica visível
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab));
-  ({ users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements, bonus: loadBonus, events: loadEvents })[b.dataset.tab]();
+  if (b.dataset.tab !== 'support' && typeof sa !== 'undefined') clearTimeout(sa.timer);
+  ({ support: loadSupport, users: loadUsers, prizes: loadPrizes, spins: loadSpins, redeem: loadRedeem, fraud: loadFraud, aff: loadAff, signup: loadSignup, shop: loadShop, ads: loadAnnouncements, bonus: loadBonus, events: loadEvents })[b.dataset.tab]();
 });
 
 async function loadStats() {
@@ -177,6 +180,7 @@ async function loadStats() {
   $('#alertBadge').classList.toggle('hidden', !s.alerts);
   paintReviewBadge(s.reviews);
   $('#shopBanner').classList.toggle('hidden', !!s.shopEnabled);
+  $('#supportBadge').textContent = s.supportUnread; $('#supportBadge').classList.toggle('hidden', !s.supportUnread);
   $('#ordersBadge').textContent = s.ordersReview;
   $('#ordersBadge').classList.toggle('hidden', !s.ordersReview);
 }
@@ -1182,3 +1186,113 @@ async function init() {
   try { await loadUsers(); showPanel(); } catch { showLogin(); }
 }
 init();
+
+// ---------- suporte ----------
+var sa = { cur: null, last: 0, timer: null, list: [], pendingOpen: null, cfg: null };
+const SA_QUICK = ['Olá! Já vou verificar para você 🙂', 'Pode me passar o e-mail da sua conta?', 'Pode me mandar o comprovante do Pix?', 'Seu prêmio já foi enviado! 🎉', 'Prontinho, resolvido! Precisando, é só chamar.'];
+const saTime = s => new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+async function loadSupport() {
+  $('#saQuick').innerHTML = SA_QUICK.map(t => `<button type="button">${esc(t)}</button>`).join('');
+  loadSupportCfg();
+  await saLoadList();
+  if (sa.pendingOpen) { const id = sa.pendingOpen; sa.pendingOpen = null; saOpen(id); }
+  saSchedule();
+}
+function saSchedule() {
+  clearTimeout(sa.timer);
+  sa.timer = setTimeout(async () => {
+    if (document.querySelector('.admin-tabs button.active')?.dataset.tab !== 'support' || $('#panel').classList.contains('hidden')) return;
+    if (document.visibilityState === 'visible') await saRefresh();
+    saSchedule();
+  }, 5000);
+}
+async function saRefresh() { await saLoadList(); if (sa.cur) await saFetch(); }
+async function saLoadList() {
+  try {
+    sa.list = await api(`/api/admin/support?status=${$('#saStatus').value}&q=${encodeURIComponent($('#saSearch').value.trim())}`);
+    $('#saList').innerHTML = sa.list.map(t => `<li class="sa-item${t.admin_unread ? ' unread' : ''}${t.id === sa.cur ? ' active' : ''}" data-id="${t.id}">
+        <b>${esc(t.name)}${t.user_id ? '' : '<i class="sa-tag">visitante</i>'}${t.status === 'closed' ? '<i class="sa-tag">encerrada</i>' : ''}</b><small>${ago(t.last_at)}</small>
+        <span>${t.last_from === 'admin' ? 'Você: ' : ''}${esc(t.last_preview)}</span></li>`).join('')
+      || `<li class="sa-empty">${$('#saStatus').value === 'open' ? 'Nenhuma conversa aberta. 🎉' : 'Nenhuma conversa encontrada.'}</li>`;
+  } catch (e) { $('#saList').innerHTML = `<li class="sa-empty">${esc(e.message)}</li>`; }
+}
+function saPaintThread(t) {
+  $('#saName').textContent = t.name;
+  const info = t.user_id ? [t.email, t.phone && fmtPhone(t.phone), t.platform_id && 'ID ' + t.platform_id, `${t.tokens} coins`, t.blocked ? '🚫 bloqueado' : ''].filter(Boolean)
+    : ['Visitante sem conta', t.contact];
+  $('#saInfo').textContent = info.join(' · ');
+  $('#saUser').classList.toggle('hidden', !t.user_id); $('#saUser').dataset.email = t.email || '';
+  $('#saToggle').textContent = t.status === 'closed' ? 'Reabrir' : 'Encerrar'; $('#saToggle').dataset.status = t.status;
+}
+function saAppend(msgs, reset) {
+  const box = $('#saMsgs'), atEnd = reset || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const html = msgs.map(m => `<div class="sa-b ${m.from}">${esc(m.body)}<small>${m.from === 'admin' ? 'Você · ' : ''}${saTime(m.at)}</small></div>`).join('');
+  if (reset) box.innerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+  if (msgs.length) sa.last = msgs[msgs.length - 1].id;
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+async function saOpen(id) {
+  sa.cur = id; sa.last = 0;
+  $('#saNone').classList.add('hidden'); $('#saOpen').classList.remove('hidden'); $('#saWrap').classList.add('chatting');
+  $('#saMsgs').innerHTML = '<p class="hint">Carregando...</p>'; $('#saMsg').textContent = '';
+  document.querySelectorAll('.sa-item').forEach(li => li.classList.toggle('active', Number(li.dataset.id) === id));
+  try {
+    const r = await api('/api/admin/support/' + id);
+    if (sa.cur !== id) return;
+    saPaintThread(r.thread); saAppend(r.messages, true);
+    document.querySelector(`.sa-item[data-id="${id}"]`)?.classList.remove('unread');
+    loadStats();
+    if (matchMedia('(pointer: fine)').matches) $('#saBody').focus();
+  } catch (e) { $('#saMsgs').innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+}
+async function saFetch() {
+  const id = sa.cur;
+  try { const r = await api(`/api/admin/support/${id}?after=${sa.last}`); if (sa.cur !== id) return; saPaintThread(r.thread); if (r.messages.length) { saAppend(r.messages); loadStats(); } } catch {}
+}
+$('#saList').onclick = e => { const li = e.target.closest('.sa-item'); if (li) saOpen(Number(li.dataset.id)); };
+$('#saStatus').onchange = saLoadList;
+let saSearchT; $('#saSearch').oninput = () => { clearTimeout(saSearchT); saSearchT = setTimeout(saLoadList, 300); };
+$('#saBack').onclick = () => { sa.cur = null; $('#saWrap').classList.remove('chatting'); $('#saOpen').classList.add('hidden'); $('#saNone').classList.remove('hidden'); saLoadList(); };
+$('#saQuick').onclick = e => { const b = e.target.closest('button'); if (!b) return; const t = $('#saBody'); t.value = (t.value.trim() ? t.value.trim() + ' ' : '') + b.textContent; t.focus(); };
+$('#saBody').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#saForm').requestSubmit(); } };
+$('#saForm').onsubmit = async e => {
+  e.preventDefault();
+  const body = $('#saBody').value.trim(); if (!body || !sa.cur) return;
+  $('#saSend').disabled = true; $('#saMsg').textContent = '';
+  try {
+    const r = await api(`/api/admin/support/${sa.cur}/messages`, { method: 'POST', body: { body } });
+    $('#saBody').value = '';
+    saPaintThread(r.thread); saAppend(r.messages.filter(m => m.id > sa.last)); saLoadList();
+  } catch (err) { $('#saMsg').className = 'msg err'; $('#saMsg').textContent = err.message; }
+  finally { $('#saSend').disabled = false; }
+};
+$('#saToggle').onclick = async () => {
+  const status = $('#saToggle').dataset.status === 'closed' ? 'open' : 'closed';
+  try { await api('/api/admin/support/' + sa.cur, { method: 'PATCH', body: { status } }); $('#saToggle').dataset.status = status; $('#saToggle').textContent = status === 'closed' ? 'Reabrir' : 'Encerrar'; saLoadList(); }
+  catch (err) { $('#saMsg').className = 'msg err'; $('#saMsg').textContent = err.message; }
+};
+$('#saUser').onclick = () => openLink('users:' + $('#saUser').dataset.email);
+
+// botão do site: configurações + prévia
+const SA_DEF = { enabled: true, side: 'right', x: 22, y: 22, size: 60, title: 'Suporte', greeting: 'Olá! 👋 Como podemos te ajudar? Responderemos por aqui mesmo.' };
+function saCfgFill(c) {
+  const f = $('#saCfgForm');
+  f.enabled.checked = c.enabled; f.side.value = c.side; f.x.value = c.x; f.y.value = c.y; f.size.value = c.size; f.title.value = c.title; f.greeting.value = c.greeting;
+  saPreview();
+}
+function saPreview() {
+  const f = $('#saCfgForm'), k = 224 / 390;   // a prévia é um celular de 390 px de largura reduzido
+  f.querySelectorAll('[data-out]').forEach(b => b.textContent = f[b.dataset.out].value);
+  const fab = $('#saPhoneFab'), sz = f.size.value * k;
+  Object.assign(fab.style, { width: sz + 'px', height: sz + 'px', bottom: f.y.value * k + 'px', left: f.side.value === 'left' ? f.x.value * k + 'px' : 'auto', right: f.side.value === 'left' ? 'auto' : f.x.value * k + 'px' });
+  $('#saPhone').classList.toggle('off', !f.enabled.checked);
+}
+async function loadSupportCfg() { try { sa.cfg = await api('/api/admin/support-config'); saCfgFill(sa.cfg); } catch {} }
+$('#saCfgForm').oninput = saPreview;
+$('#saCfgReset').onclick = () => saCfgFill({ ...SA_DEF, enabled: $('#saCfgForm').enabled.checked });
+$('#saCfgForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, body = { enabled: f.enabled.checked, side: f.side.value, x: +f.x.value, y: +f.y.value, size: +f.size.value, title: f.title.value, greeting: f.greeting.value };
+  try { sa.cfg = await api('/api/admin/support-config', { method: 'PUT', body }); saCfgFill(sa.cfg); $('#saCfgMsg').className = 'msg ok'; $('#saCfgMsg').textContent = 'Salvo! O botão já aparece assim no site.'; }
+  catch (err) { $('#saCfgMsg').className = 'msg err'; $('#saCfgMsg').textContent = err.message; }
+};

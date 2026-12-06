@@ -30,6 +30,7 @@ const TYPES = {
   referral: { label: 'Convite suspeito em análise' },
   security: { label: 'Alertas de segurança' },
   code_redeemed: { label: 'Código de coins coletado' },
+  support: { label: 'Nova mensagem no suporte' },
 };
 
 function prefs() {

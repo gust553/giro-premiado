@@ -122,6 +122,7 @@
           <button class="menu-item" id="mVibrate" role="menuitem"><svg class="i"><use href="#i-vibrate"/></svg><span><b>Vibração</b><small>O celular vibra durante o giro</small></span><span class="switch" id="mVibrateSw"></span></button>
           <button class="menu-item" id="mLimits" role="menuitem"><svg class="i"><use href="#i-wallet"/></svg><span><b>Limite de gastos</b><small>Defina quanto pode gastar por dia e por mês</small></span></button>
           <button class="menu-item hidden" id="mInvite" role="menuitem"><svg class="i"><use href="#i-users"/></svg><span><b>Meus convites</b><small>Seu link, convidados, compradores e níveis</small></span></button>
+          <button class="menu-item hidden" id="mSupport" role="menuitem"><svg class="i"><use href="#i-chat"/></svg><span><b>Falar com o suporte</b><small>Tire dúvidas e resolva problemas por aqui</small></span></button>
           <button class="menu-item hidden" id="mCode" role="menuitem"><svg class="i"><use href="#i-gift"/></svg><span><b>Coletar código</b><small>Tem um código de coins? Resgate aqui</small></span></button>
           <button class="menu-item hidden" id="mLogout" role="menuitem"><svg class="i"><use href="#i-logout"/></svg><span><b>Sair da conta</b><small>Encerrar a sessão neste aparelho</small></span></button>
         </div>
@@ -406,6 +407,31 @@
   <button class="btn sm primary" id="nudgeYes"></button>
   <button class="nudge-x" id="nudgeNo" aria-label="Agora não"><svg class="i"><use href="#i-x"/></svg></button>
 </div>
+
+<!-- Suporte: botão flutuante (lado, distância e tamanho definidos no admin) e conversa -->
+<button id="supFab" class="sup-fab hidden" type="button" aria-label="Abrir o suporte" aria-controls="supPanel" aria-expanded="false">
+  <svg class="i"><use href="#i-chat"/></svg>
+  <span class="sup-badge hidden" id="supBadge"></span>
+</button>
+<section id="supPanel" class="sup-panel hidden" role="dialog" aria-modal="false" aria-labelledby="supTitle">
+  <header class="sup-head">
+    <span class="sup-avatar"><svg class="i"><use href="#i-chat"/></svg></span>
+    <div><b id="supTitle">Suporte</b><small>Equipe Giro Premiado</small></div>
+    <button class="sup-x" id="supClose" type="button" aria-label="Fechar o suporte"><svg class="i"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="sup-msgs" id="supMsgs" aria-live="polite"></div>
+  <form class="sup-form" id="supForm" autocomplete="on">
+    <div class="sup-guest hidden" id="supGuest">
+      <input name="name" maxlength="60" placeholder="Seu nome" autocomplete="name">
+      <input name="contact" maxlength="120" placeholder="E-mail ou WhatsApp com DDD" autocomplete="email">
+    </div>
+    <p class="sup-err hidden" id="supErr" role="alert"></p>
+    <div class="sup-row">
+      <textarea name="body" id="supBody" rows="1" maxlength="1000" placeholder="Escreva sua mensagem…" aria-label="Mensagem para o suporte"></textarea>
+      <button class="sup-send" type="submit" aria-label="Enviar"><svg class="i"><use href="#i-send"/></svg></button>
+    </div>
+  </form>
+</section>
 
 <!-- Caixa de presente (aparece de surpresa) -->
 <button id="giftFloat" class="gift-float hidden" aria-label="Abrir caixa de presente">

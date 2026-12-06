@@ -22,6 +22,7 @@ const mp = require('./mercadopago');
 const backup = require('./backup');
 const activity = require('./activity');
 const codes = require('./codes');
+const support = require('./support');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -344,11 +345,39 @@ app.get('/api/announcements', (req, res) => {
   res.json(ann.forViewer(!!u && !u.blocked));
 });
 
+// ---------- suporte (jogador logado ou visitante) ----------
+// quem está no chat: jogador logado (mesmo bloqueado, para poder pedir ajuda) ou visitante identificado pelo cookie "sup"
+function supportViewer(req) {
+  const p = readToken(req, 'session');
+  if (p?.role === 'user') {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(p.id);
+    if (u && (p.sv || 0) === (u.sv || 0)) return { v: { userId: u.id }, user: u };
+  }
+  const g = req.cookies.sup;
+  if (typeof g === 'string' && /^[\w-]{20,64}$/.test(g)) return { v: { guestKey: support.hashKey(g) } };
+  return { v: {} };
+}
+const supRoute = fn => (req, res) => {
+  try { res.json(fn(req, res)); }
+  catch (e) { if (!e.status) console.error(e); res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro no suporte. Tente de novo.' }); }
+};
+app.get('/api/support', af.limit('support_poll', 120, 60_000), supRoute(req => {
+  if (!support.config().enabled) throw Object.assign(new Error('Suporte indisponível no momento.'), { status: 404 });
+  return support.viewerState(supportViewer(req).v, { after: req.query.after, seen: req.query.seen === '1' });
+}));
+app.post('/api/support/messages', af.limit('support_send', 30, 600_000), supRoute((req, res) => {
+  if (!support.config().enabled) throw Object.assign(new Error('Suporte indisponível no momento.'), { status: 404 });
+  const { v, user } = supportViewer(req);
+  const r = support.userSend(v, req.body || {}, user);
+  if (r.guestToken) res.cookie('sup', r.guestToken, { ...baseCookie, maxAge: 180 * 24 * 3600_000 });
+  return r.state;
+}));
+
 app.get('/api/config', (req, res) => {
   const b = bonus.getConfig();
   res.json({ siteName: SITE_NAME, platformId: pidRequired(), shop: shop.getConfig().enabled,
     welcome: b.welcomeAmount ? { amount: b.welcomeAmount, onApproval: b.welcomeMode === 'on_approval' } : null,
-    theme: events.themeConfig().active });
+    theme: events.themeConfig().active, support: support.config() });
 });
 
 // ---------- loja de tokens ----------
@@ -581,6 +610,7 @@ app.get('/api/admin/stats', (req, res) => {
     toDeliver: db.prepare('SELECT COUNT(*) c FROM spins WHERE is_loss = 0 AND delivered = 0').get().c,
     reviews: db.prepare("SELECT COUNT(*) c FROM users WHERE ref_status = 'review'").get().c,
     ordersReview: db.prepare("SELECT COUNT(*) c FROM orders WHERE status = 'claimed'").get().c,
+    supportUnread: support.unreadCount(),
     shopEnabled: shop.getConfig().enabled,
     alerts: db.prepare(`SELECT COUNT(*) c FROM security_events WHERE created_at > datetime('now', '-1 day')
       AND type IN ('register_blocked','account_locked','admin_login_failed','admin_2fa_failed','duplicate_platform_id','rate_limited','referral_review','auto_approval_held','purchase_mismatch')`).get().c,
@@ -962,6 +992,13 @@ app.delete('/api/admin/codes/:id', codeRoute(req => codes.remove(Number(req.para
 app.get('/api/admin/codes/:id/users', codeRoute(req => codes.usersOf(Number(req.params.id))));
 
 // central de atividades e avisos no celular do admin
+// suporte (conversas com jogadores e visitantes)
+app.get('/api/admin/support', supRoute(req => support.adminList({ status: req.query.status, q: req.query.q })));
+app.get('/api/admin/support-config', supRoute(() => support.config()));
+app.put('/api/admin/support-config', supRoute(req => support.setConfig(req.body || {})));
+app.get('/api/admin/support/:id', supRoute(req => support.adminThread(Number(req.params.id), req.query.after)));
+app.post('/api/admin/support/:id/messages', af.limit('admin_support_send', 120, 600_000), supRoute(req => support.adminSend(Number(req.params.id), req.body?.body)));
+app.patch('/api/admin/support/:id', supRoute(req => support.adminSetStatus(Number(req.params.id), req.body?.status)));
 app.get('/api/admin/activity', (req, res) => res.json(activity.list(Number(req.query.after) || 0)));
 app.post('/api/admin/activity/read', (req, res) => res.json(activity.markRead(req.body?.upTo)));
 app.get('/api/admin/notify', (req, res) => res.json({ prefs: activity.prefs(), types: activity.TYPES, devices: push.adminCount(), key: push.publicKey() }));

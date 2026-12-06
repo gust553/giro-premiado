@@ -247,6 +247,7 @@ async function openInvites() {
   paintInvites();
 }
 $('#mInvite').onclick = openInvites;
+$('#mSupport').onclick = () => { toggleMenu(false); Support.open(); };
 $('#affMore').onclick = openInvites;
 $('#invClose').onclick = () => $('#invModal').classList.add('hidden');
 $('#invModal').addEventListener('click', e => { if (e.target.id === 'invModal') $('#invModal').classList.add('hidden'); });
@@ -287,6 +288,7 @@ function show() {
   $('#mLogout').classList.toggle('hidden', !me);
   $('#mCode').classList.toggle('hidden', !me);
   $('#mInvite').classList.toggle('hidden', !me);
+  Support?.check();
   $('#legendGo').textContent = me ? 'Girar na Lendária' : 'Entrar para girar';
   document.body.classList.toggle('logged', !!me);
   if (!me) return;
@@ -1068,6 +1070,7 @@ async function loadConfig() {
     welcomeCfg = c.welcome;
     paintWelcomeOffer();
     Season.apply(c.theme, [wheel, mini]);
+    Support?.setup(c.support);
     if (me) show();
     $('#registerForm').platform_id.required = c.platformId;
   } catch {}
@@ -1076,3 +1079,102 @@ async function loadConfig() {
 loadConfig();
 loadEvent().then(load).then(captureRef).then(showAnnouncements).then(() => { setTimeout(checkGift, 4000); setTimeout(maybeNudge, 9000); paintMenu(); });
 loadWinners();
+
+// ---------- suporte pelo site ----------
+// botão flutuante (lado/distância/tamanho vêm do admin) e conversa com a equipe; visitante informa nome e contato
+var Support = (() => {
+  let cfg = null, isOpen = false, thread = null, msgs = [], last = 0, who = null, timer = null, busy = false, unread = 0;
+  const fab = $('#supFab'), panel = $('#supPanel');
+  const identity = () => (me ? 'u' + me.id : 'g');
+  const time = at => { const d = new Date(String(at).replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+  function place() {
+    if (!cfg) return;
+    const gift = !$('#giftFloat').classList.contains('hidden') && cfg.side === 'right';   // o presente fica no canto direito: sobe o botão
+    const y = cfg.y + (gift ? 110 : 0);
+    fab.style.setProperty('--sup-x', cfg.x + 'px'); fab.style.setProperty('--sup-y', y + 'px'); fab.style.setProperty('--sup-size', cfg.size + 'px');
+    fab.classList.toggle('left', cfg.side === 'left'); fab.classList.toggle('right', cfg.side !== 'left');
+    panel.style.setProperty('--sup-px', Math.max(12, cfg.x) + 'px'); panel.style.setProperty('--sup-py', (y + cfg.size + 14) + 'px');
+    panel.classList.toggle('left', cfg.side === 'left'); panel.classList.toggle('right', cfg.side !== 'left');
+  }
+  function paintBadge() { $('#supBadge').textContent = unread > 9 ? '9+' : unread; $('#supBadge').classList.toggle('hidden', !unread || isOpen); }
+  function paint() {
+    const box = $('#supMsgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    const greet = `<div class="sup-b admin">${esc(cfg.greeting)}</div>`;
+    box.innerHTML = greet + msgs.map(m => `<div class="sup-b ${m.from}${m.pending ? ' pending' : ''}">${esc(m.body)}<small>${m.pending ? 'enviando…' : time(m.at)}</small></div>`).join('')
+      + (thread?.status === 'closed' ? '<p class="sup-note">Atendimento encerrado. Precisa de mais alguma coisa? É só escrever 🙂</p>' : '')
+      + (msgs.length && msgs[msgs.length - 1].from === 'user' && !msgs[msgs.length - 1].pending ? '<p class="sup-note">Recebemos sua mensagem. Responderemos por aqui mesmo.</p>' : '');
+    if (atEnd || !box.dataset.ready) { box.scrollTop = box.scrollHeight; box.dataset.ready = '1'; }
+    $('#supGuest').classList.toggle('hidden', !!me || !!thread);
+  }
+  async function poll() {
+    if (!cfg?.enabled || busy) return;
+    const id = identity();
+    if (id !== who) { who = id; thread = null; msgs = []; last = 0; unread = 0; $('#supMsgs').dataset.ready = ''; }
+    try {
+      const r = await api(`/api/support?after=${last}${isOpen ? '&seen=1' : ''}`);
+      if (who !== id) return;
+      thread = r.thread;
+      for (const m of r.messages) if (!msgs.some(x => x.id === m.id)) msgs.push(m);
+      if (r.messages.length) last = r.messages[r.messages.length - 1].id;
+      const before = unread; unread = isOpen ? 0 : r.unread;
+      if (unread > before && !isOpen) { try { Sfx.init(); Sfx.tick?.(); } catch {} }
+      paintBadge(); if (isOpen) paint();
+    } catch {}
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!cfg?.enabled) return;
+    // conversa aberta: confere a cada 4 s; fechada: a cada 25 s (só para o aviso de resposta nova)
+    timer = setTimeout(() => { if (document.visibilityState === 'visible' && (isOpen || thread || me)) poll().finally(schedule); else schedule(); }, isOpen ? 4000 : 25000);
+  }
+  function open() {
+    if (!cfg?.enabled) return toast('O suporte está indisponível no momento.', 'info');
+    isOpen = true; panel.classList.remove('hidden'); fab.classList.add('is-open'); fab.setAttribute('aria-expanded', 'true');
+    $('#supTitle').textContent = cfg.title; paint(); paintBadge(); poll(); schedule();
+    setTimeout(() => (!me && !thread ? $('#supForm').name : $('#supBody')).focus({ preventScroll: true }), 50);
+  }
+  function close() { isOpen = false; panel.classList.add('hidden'); fab.classList.remove('is-open'); fab.setAttribute('aria-expanded', 'false'); paintBadge(); schedule(); }
+  async function send(e) {
+    e.preventDefault();
+    const f = $('#supForm'), body = f.body.value.trim(), err = $('#supErr');
+    err.classList.add('hidden');
+    if (!body) return f.body.focus();
+    const payload = { body };
+    if (!me && !thread) { payload.name = f.name.value.trim(); payload.contact = f.contact.value.trim(); }
+    const temp = { id: 'p' + Date.now(), from: 'user', body, pending: true }; msgs.push(temp);
+    f.body.value = ''; autosize(); paint(); $('#supMsgs').scrollTop = 1e9;
+    busy = true; f.querySelector('.sup-send').disabled = true;
+    try {
+      const r = await api('/api/support/messages', { method: 'POST', body: payload });
+      msgs = msgs.filter(m => m !== temp);
+      thread = r.thread; for (const m of r.messages) if (!msgs.some(x => x.id === m.id)) msgs.push(m);
+      if (r.messages.length) last = Math.max(last, r.messages[r.messages.length - 1].id);
+      who = identity();
+    } catch (er) {
+      msgs = msgs.filter(m => m !== temp); f.body.value = body; autosize();
+      err.textContent = er.message; err.classList.remove('hidden');
+    } finally { busy = false; f.querySelector('.sup-send').disabled = false; paint(); $('#supMsgs').scrollTop = 1e9; }
+  }
+  function autosize() { const t = $('#supBody'); t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight + 2) + 'px'; }
+  fab.onclick = () => (isOpen ? close() : open());
+  $('#supClose').onclick = close;
+  $('#supForm').onsubmit = send;
+  $('#supBody').addEventListener('input', autosize);
+  $('#supBody').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('#supForm').requestSubmit(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen) close(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cfg?.enabled) poll(); });
+  new MutationObserver(place).observe($('#giftFloat'), { attributes: true, attributeFilter: ['class'] });
+  return {
+    setup(c) {
+      cfg = c || null;
+      const on = !!cfg?.enabled;
+      fab.classList.toggle('hidden', !on); $('#mSupport').classList.toggle('hidden', !on);
+      if (!on) { close(); clearTimeout(timer); return; }
+      place(); poll(); schedule();
+      const q = new URLSearchParams(location.search);
+      if (q.has('suporte')) { q.delete('suporte'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); open(); }
+    },
+    check() { if (cfg?.enabled && identity() !== who) { poll(); schedule(); } },
+    open,
+  };
+})();

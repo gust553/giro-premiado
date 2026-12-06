@@ -73,6 +73,7 @@
 
   <div class="admin-tabs">
     <button data-tab="users" class="active">Usuários & Coins</button>
+    <button data-tab="support">Suporte <span id="supportBadge" class="badge wait hidden"></span></button>
     <button data-tab="shop">Loja de coins <span id="ordersBadge" class="badge wait hidden"></span></button>
     <button data-tab="prizes">Prêmios & Probabilidades</button>
     <button data-tab="spins">Giros & Entregas</button>
@@ -472,6 +473,64 @@
     </div>
     <div id="backupMsg" class="msg"></div>
     <p class="hint">A cópia baixada tem dados pessoais dos jogadores: guarde em lugar seguro.</p>
+  </section>
+
+  <!-- Suporte -->
+  <section data-panel="support" class="hidden">
+    <div class="card sa-wrap" id="saWrap">
+      <aside class="sa-side">
+        <div class="sa-filters">
+          <select id="saStatus" aria-label="Mostrar conversas"><option value="open">Abertas</option><option value="closed">Encerradas</option><option value="all">Todas</option></select>
+          <input id="saSearch" type="search" placeholder="Buscar nome, e-mail ou telefone" aria-label="Buscar conversa">
+        </div>
+        <ul class="sa-list" id="saList"><li class="sa-empty">Carregando...</li></ul>
+      </aside>
+      <div class="sa-chat" id="saChat">
+        <div class="sa-none" id="saNone"><b>Escolha uma conversa</b><span>As mensagens enviadas pelo botão de suporte do site aparecem aqui. Conversas com mensagem nova ficam no topo.</span></div>
+        <div class="sa-open hidden" id="saOpen">
+          <header class="sa-head">
+            <button class="btn sm ghost sa-back" id="saBack" type="button">← Voltar</button>
+            <div class="sa-who"><b id="saName"></b><small id="saInfo"></small></div>
+            <div class="sa-acts">
+              <button class="btn sm ghost hidden" id="saUser" type="button">Ver jogador</button>
+              <button class="btn sm" id="saToggle" type="button">Encerrar</button>
+            </div>
+          </header>
+          <div class="sa-msgs" id="saMsgs"></div>
+          <form class="sa-form" id="saForm">
+            <div class="sa-quick" id="saQuick"></div>
+            <div class="sa-row">
+              <textarea name="body" id="saBody" rows="2" maxlength="1000" placeholder="Escreva a resposta... (Ctrl+Enter envia)"></textarea>
+              <button class="btn primary" type="submit" id="saSend">Enviar</button>
+            </div>
+            <div class="msg" id="saMsg"></div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3 style="margin-top:0">Botão de suporte no site</h3>
+      <p class="hint">O ícone fica fixo no canto da tela do jogador. Ajuste o lado, a distância e o tamanho e veja na prévia. No celular, quando a caixa de presente aparece no canto direito, o botão sobe sozinho para não ficar por cima dela.</p>
+      <div class="sa-cfg">
+        <form id="saCfgForm" class="sa-cfg-form">
+          <label class="check"><input type="checkbox" name="enabled"> <b>Mostrar o botão de suporte no site</b></label>
+          <label>Lado da tela
+            <select name="side"><option value="right">Canto inferior direito</option><option value="left">Canto inferior esquerdo</option></select></label>
+          <label><span>Distância da lateral: <b data-out="x"></b> px</span><input type="range" name="x" min="0" max="200" step="1"></label>
+          <label><span>Distância de baixo: <b data-out="y"></b> px</span><input type="range" name="y" min="0" max="400" step="1"></label>
+          <label><span>Tamanho do ícone: <b data-out="size"></b> px</span><input type="range" name="size" min="40" max="110" step="1"></label>
+          <label>Título do chat <input name="title" maxlength="40"></label>
+          <label>Mensagem de boas-vindas <textarea name="greeting" rows="3" maxlength="300"></textarea></label>
+          <div class="row"><button class="btn primary" type="submit">Salvar</button><button class="btn ghost" type="button" id="saCfgReset">Voltar ao padrão</button></div>
+          <div class="msg" id="saCfgMsg"></div>
+        </form>
+        <div class="sa-preview" aria-hidden="true">
+          <div class="sa-phone" id="saPhone"><div class="sa-phone-top"></div><div class="sa-phone-wheel"></div><span class="sa-phone-fab" id="saPhoneFab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg></span></div>
+          <small class="hint">Prévia num celular</small>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- Afiliados -->
