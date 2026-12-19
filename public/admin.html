@@ -99,6 +99,17 @@
 
   <!-- Prêmios -->
   <section data-panel="prizes" class="hidden">
+    <div class="card" style="margin-bottom:16px" id="roomsCard">
+      <h3 style="margin-top:0">Salas</h3>
+      <p class="hint" style="margin-top:0">Cada sala tem a sua roleta e o seu custo por giro. Uma sala só aparece para os jogadores quando está <b>ligada</b> e tem prêmios ativos.
+        Com duas ou mais salas visíveis, o jogador escolhe em qual quer jogar. A <b>Roleta Lendária</b>, quando está no ar, substitui só a primeira sala.</p>
+      <div class="table-wrap"><table class="rooms-table">
+        <thead><tr><th>Sala</th><th>Custo por giro</th><th>Cor</th><th>Selo (opcional)</th><th>Ligada</th><th>Situação</th><th></th></tr></thead>
+        <tbody id="roomsBody"></tbody>
+      </table></div>
+      <div id="roomsMsg" class="msg"></div>
+    </div>
+    <div class="wheel-pick" id="wheelPick" role="tablist" aria-label="Escolha a roleta"></div>
     <div class="card" style="margin-bottom:16px">
       <h3 style="margin-top:0" id="prizeFormTitle">Novo prêmio</h3>
       <form id="prizeForm" class="grid-form">
@@ -108,7 +119,7 @@
         <div><label>Probabilidade (%)</label><input name="probability" type="number" min="0" max="100" step="any" required></div>
         <div><label>Valor do prêmio (R$)</label><input name="value" inputmode="decimal" placeholder="vazio = pega do nome (R$ 50 no Pix)"></div>
         <div><label>Cor na roleta</label><input name="color" type="color" value="#f59e0b"></div>
-        <div><label>Em qual roleta</label><select name="wheel"><option value="normal">Roleta normal</option><option value="legendary">Roleta Lendária</option></select></div>
+        <div><label>Em qual roleta</label><select name="wheel" id="prizeWheel"><option value="normal">Roleta normal</option><option value="legendary">Roleta Lendária</option></select></div>
         <div><label><input type="checkbox" name="is_loss"> É "não ganhou nada"</label>
              <label><input type="checkbox" name="active" checked> Ativo na roleta</label>
              <label><input type="checkbox" name="big"> BIG WIN (comemoração em tela cheia)</label></div>
@@ -137,7 +148,7 @@
     </div>
     <div class="card pv-card">
       <div class="pv-head"><h3 style="margin:0">Como a roleta fica para o jogador</h3>
-        <div class="row" id="pvSwitch"><button class="btn sm primary" data-pv="normal" type="button">Roleta normal</button><button class="btn sm" data-pv="legendary" type="button">Lendária</button></div></div>
+        <span class="hint" id="pvSwitch"></span></div>
       <div class="pv-wheel"><canvas id="pvWheel" width="640" height="640"></canvas><span class="pv-pointer" aria-hidden="true"></span></div>
       <p class="hint" style="text-align:center">As fatias seguem a <b>ordem</b> da lista: a 1ª começa no ponteiro (no topo) e as outras vêm em sequência, no sentido horário.
         Use <b>↑ ↓</b> para mudar a posição. Prêmios inativos ou esgotados não aparecem.</p>

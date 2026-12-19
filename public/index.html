@@ -192,12 +192,27 @@
   </div>
 </section>
 
+<!-- Salas: o jogador escolhe em qual roleta vai jogar (aparece quando há mais de uma sala) -->
+<main id="lobbyView" class="lobby hidden">
+  <div class="lobby-head">
+    <span class="eyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Escolha sua sala</span>
+    <h1>Quanto maior o giro, <span class="gold-text">maiores os prêmios</span></h1>
+    <p>Cada sala tem a sua roleta. Comece pela que cabe no seu saldo e suba quando quiser.</p>
+  </div>
+  <div class="rooms" id="roomCards"></div>
+</main>
+
 <!-- Jogo -->
 <main id="gameView" class="game hidden">
+  <div class="room-bar hidden" id="roomBar">
+    <button class="back-btn" id="roomBack" type="button">← Salas</button>
+    <div class="room-tabs" id="roomTabs" role="tablist" aria-label="Salas"></div>
+  </div>
   <section class="stage">
     <div class="stage-head">
-      <span class="eyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Roleta Premiada</span>
-      <h1 class="stage-title">Sua próxima <span class="gold-text">grande vitória</span> está a um giro</h1>
+      <span class="eyebrow" id="stageEyebrow"><svg class="i"><use href="#i-sparkles"/></svg> Roleta Premiada</span>
+      <span class="room-badge hidden" id="roomBadge"><i></i><span></span></span>
+      <h1 class="stage-title" id="stageTitle">Sua próxima <span class="gold-text">grande vitória</span> está a um giro</h1>
     </div>
     <div class="wheel-wrap" id="wheelWrap">
       <div class="wheel-glow"></div>
@@ -263,9 +278,11 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><span class="card-ic"><svg class="i"><use href="#i-trophy"/></svg></span><h3>Prêmios em jogo</h3></div>
+      <div class="card-head"><span class="card-ic"><svg class="i"><use href="#i-trophy"/></svg></span><h3 id="prizeChipsTitle">Prêmios em jogo</h3></div>
       <div class="prize-list" id="prizeChips"></div>
     </div>
+
+    <div class="card next-room hidden" id="nextRoom"></div>
 
     <div class="card">
       <div class="card-head"><span class="card-ic"><svg class="i"><use href="#i-history"/></svg></span><h3>Seus giros</h3></div>

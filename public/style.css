@@ -1160,3 +1160,81 @@ html, body { overflow-x: clip; }
   .sa-open { height: 75vh; } .sa-back { display: inline-flex; }
   .sa-cfg { grid-template-columns: 1fr; } .sa-b { max-width: 88%; }
 }
+
+/* =====================================================================
+   Salas (roletas com custos diferentes por giro)
+   ===================================================================== */
+main.lobby { position: relative; z-index: 2; max-width: 1240px; margin: 0 auto; padding: 34px 24px 56px; }
+.lobby-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 30px; }
+.lobby-head h1 { font-size: clamp(26px, 3.4vw, 40px); font-weight: 700; line-height: 1.12; letter-spacing: -.03em; max-width: 640px; }
+.lobby-head p { margin: 0; color: var(--muted); max-width: 520px; }
+.rooms { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 16px; }
+.rooms > .room { flex: 1 1 190px; max-width: 260px; }
+.room { --c: #d08a4c; position: relative; display: flex; flex-direction: column; gap: 14px; padding: 18px 16px 16px; border-radius: 20px; cursor: pointer; text-align: left;
+  color: var(--text); font: inherit; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); min-width: 0;
+  background: radial-gradient(260px 160px at 50% 0%, color-mix(in srgb, var(--c) 26%, transparent), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.01)), var(--surface);
+  box-shadow: 0 24px 50px -30px color-mix(in srgb, var(--c) 70%, transparent); transition: transform .2s, box-shadow .2s, border-color .2s; }
+.room:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--c) 75%, transparent); box-shadow: 0 30px 60px -28px color-mix(in srgb, var(--c) 90%, transparent); }
+.room:focus-visible { outline: 2px solid var(--c); outline-offset: 3px; }
+.room-tag { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 4px 10px; border-radius: 999px;
+  font: 700 10.5px/1.2 var(--display); letter-spacing: .1em; text-transform: uppercase; color: #1b1300; background: var(--gold-grad); }
+.room-disc { position: relative; width: 62%; aspect-ratio: 1; margin: 4px auto 0; border-radius: 50%;
+  background: conic-gradient(from -90deg, var(--seg)); box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 85%, #000), 0 0 0 7px rgba(255,255,255,.12), 0 14px 34px -10px color-mix(in srgb, var(--c) 90%, transparent); }
+.room-disc::after { content: ''; position: absolute; inset: 36%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #2a2a38, #0d0d14); box-shadow: 0 0 0 3px var(--c); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .room:hover .room-disc { animation: roomSpin 2.4s linear infinite; } }
+@keyframes roomSpin { to { transform: rotate(360deg); } }
+.room-name { display: flex; align-items: center; gap: 8px; font: 700 18px/1.1 var(--display); letter-spacing: -.02em; }
+.room-name i { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--c); box-shadow: 0 0 10px var(--c); }
+.room-cost { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.room-cost svg { width: 18px; height: 18px; }
+.room-cost b { color: var(--text); font: 700 16px var(--display); }
+.room-top { padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+.room-top small { display: block; font: 600 10.5px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.room-top b { font: 800 22px/1.1 var(--display); letter-spacing: -.03em; color: color-mix(in srgb, var(--c) 55%, #fff); overflow-wrap: anywhere; }
+.room-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.room-chips span { padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: #d8d8e4; }
+.room-go { margin-top: auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 12px; border-radius: 12px; font-weight: 700; font-size: 14px;
+  color: #160f00; background: linear-gradient(135deg, color-mix(in srgb, var(--c) 45%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 60%, #000)); }
+.room.locked .room-go { background: rgba(255,255,255,.06); color: var(--muted); border: 1px dashed var(--line-2); }
+
+.room-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; margin-bottom: -10px; min-width: 0; }
+.back-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font: 600 13px var(--font); cursor: pointer; }
+.back-btn:hover { background: var(--surface-3); }
+.room-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px; min-width: 0; }
+.room-tabs::-webkit-scrollbar { display: none; }
+.room-tab { --c: #d08a4c; flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 12px; cursor: pointer; font: 600 13px var(--font);
+  color: var(--muted); background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+.room-tab i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.room-tab b { font-family: var(--display); color: var(--text); }
+.room-tab.on { color: var(--text); border-color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+.room-tab:disabled { cursor: default; opacity: .5; }
+body.rooms-on:not(.legend-on) .wheel-glow { background: radial-gradient(circle, color-mix(in srgb, var(--rc) 60%, transparent), color-mix(in srgb, var(--rc) 25%, transparent) 45%, transparent 72%); opacity: 1; }
+.stage-title .rc-text { color: color-mix(in srgb, var(--rc) 55%, #fff); }
+.room-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font: 700 12px/1 var(--display); letter-spacing: .12em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--rc) 50%, #fff); background: color-mix(in srgb, var(--rc) 16%, transparent); border: 1px solid color-mix(in srgb, var(--rc) 45%, transparent); }
+.room-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); box-shadow: 0 0 10px var(--rc); }
+.next-room { background: radial-gradient(300px 160px at 100% 0%, color-mix(in srgb, var(--nc) 30%, transparent), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.012)), var(--surface); }
+.next-room p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.next-room b.big { color: color-mix(in srgb, var(--nc) 55%, #fff); }
+
+@media (max-width: 640px) {
+  main.lobby { padding: 22px 16px 40px; }
+  .rooms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .rooms > .room { max-width: none; }
+  .room { display: grid; grid-template-columns: 88px minmax(0, 1fr); grid-template-areas: "disc name" "disc cost" "top top" "chips chips" "go go"; column-gap: 14px; row-gap: 10px; padding: 18px 14px 14px; }
+  .room-disc { grid-area: disc; width: 88px; margin: 0; align-self: center; }
+  .room-name { grid-area: name; align-self: end; }
+  .room-cost { grid-area: cost; align-self: start; }
+  .room-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .room-top small { margin: 0; }
+  .room-top b { text-align: right; }
+  .room-chips { grid-area: chips; }
+  .room-go { grid-area: go; }
+  .room-bar { margin-bottom: -6px; }
+}
+/* admin: salas e escolha da roleta na aba Prêmios */
+.wheel-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
+.wheel-pick .hint { margin-right: 4px; }
+.wheel-pick .dot { width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
+.rooms-table input:not([type=checkbox]):not([type=color]) { margin: 0; }
+.rooms-table input[type=color] { width: 44px; height: 34px; padding: 2px; margin: 0; }

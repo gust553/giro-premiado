@@ -263,7 +263,8 @@ async function load() {
     renderHistory(data.spins);
   } catch { me = null; }
   if (me) loadAffiliate();
-  const prizes = eventState.legendary ? eventState.legendary.prizes : await api('/api/wheel').catch(() => []);
+  await Rooms.load();
+  const prizes = legendActive() ? eventState.legendary.prizes : Rooms.prizes() || await api('/api/wheel').catch(() => []);
   // (só troca as fatias com a roleta parada e sem resultado na tela: um prêmio que esgotou não some de baixo do ponteiro)
   if (!wheel.spinning && wheel.mode === 'idle' && !Auto.on) wheel.setPrizes(prizes);
   mini.setPrizes(prizes);
@@ -282,7 +283,8 @@ async function loadWinners() {
 
 function show() {
   $('#authView').classList.toggle('hidden', !!me);
-  $('#gameView').classList.toggle('hidden', !me);
+  $('#gameView').classList.toggle('hidden', !me || Rooms.showLobby());
+  $('#lobbyView').classList.toggle('hidden', !me || !Rooms.showLobby());
   $('#userBar').classList.toggle('hidden', !me);
   $('#logoutBtn').classList.toggle('hidden', !me);
   $('#mLogout').classList.toggle('hidden', !me);
@@ -295,6 +297,7 @@ function show() {
   $('#tokenCount').textContent = me.tokens;
   $('#tokenChip').textContent = me.tokens;
   $('#verifyBox').classList.toggle('hidden', me.verified);
+  Rooms.paint();
   const cost = spinCost();
   const busy = wheel.spinning || Auto.on;
   const can = !busy && me.tokens >= cost && wheel.prizes.length > 0;
@@ -306,7 +309,7 @@ function show() {
   $('#spinBtn').classList.toggle('ready', can);
   $('#wheelWrap').classList.toggle('ready', can);
   $('#spinSub').textContent = me.tokens >= cost ? `cada giro custa ${cost} ${cost === 1 ? 'coin' : 'coins'} · você tem ${me.tokens}` : 'sem coins suficientes';
-  $('#tokenHint').textContent = me.tokens > 0 ? 'Cada giro da roleta custa 1 coin. Boa sorte!'
+  $('#tokenHint').textContent = me.tokens > 0 ? `Cada giro ${Rooms.multi() ? 'nesta sala' : 'da roleta'} custa ${cost} ${cost === 1 ? 'coin' : 'coins'}. Boa sorte!`
     : shopOn ? 'Seus coins acabaram. Compre mais e continue concorrendo.' : 'Seus coins acabaram. Participe das brincadeiras da plataforma para ganhar mais.';
   if (!wheel.spinning) $('#spinMsg').textContent = '';
   // loja: botão "+" ao lado do saldo, e o botão de girar vira "comprar" quando acabam os tokens
@@ -316,7 +319,7 @@ function show() {
   paintWelcomeStatus();
   $('#buyBtn2').classList.toggle('hidden', !shopOn);
   const buyMode = shopOn && me.tokens < cost && !wheel.spinning;
-  $('#spinLabel').textContent = buyMode ? 'COMPRAR COINS' : eventState.legendary ? 'GIRAR NA LENDÁRIA' : 'GIRAR AGORA';
+  $('#spinLabel').textContent = buyMode ? 'COMPRAR COINS' : legendActive() ? 'GIRAR NA LENDÁRIA' : 'GIRAR AGORA';
   if (buyMode) {
     $('#spinBtn').disabled = false;
     $('#spinBtn').classList.add('ready');
@@ -360,8 +363,9 @@ function beginSpinUI() {
   document.querySelectorAll('[data-multi], #autoBtn').forEach(b => b.disabled = true);
   $('#spinMsg').textContent = '';
   document.body.classList.add('is-spinning');
+  if (Rooms.multi()) Rooms.paint();   // não troca de sala no meio do giro
 }
-function endSpinUI() { document.body.classList.remove('is-spinning'); }
+function endSpinUI() { document.body.classList.remove('is-spinning'); if (Rooms.multi()) Rooms.paint(); }
 function setTokens(n) {
   me.tokens = n; $('#tokenCount').textContent = n; $('#tokenChip').textContent = n;
   const c = spinCost(); $('#spinSub').textContent = n >= c ? `cada giro custa ${c} ${c === 1 ? 'coin' : 'coins'} · você tem ${n}` : 'sem coins suficientes';
@@ -392,7 +396,7 @@ async function spin() {
   if (wheel.spinning || Auto.on || !me || me.tokens < spinCost()) return;
   beginSpinUI();
   try {
-    const r = await api('/api/spin', { method: 'POST' });
+    const r = await api('/api/spin', { method: 'POST', body: { room: Rooms.cur } });
     setTokens(r.tokens);
     $('#spinMsg').textContent = 'Boa sorte...';
     await playSpin(r.wheel, r.legendary, r.prize.id);
@@ -414,7 +418,7 @@ async function spinMulti(n) {
   lastMulti = n;
   beginSpinUI();
   try {
-    const r = await api('/api/spin/multi', { method: 'POST', body: { count: n } });
+    const r = await api('/api/spin/multi', { method: 'POST', body: { count: n, room: Rooms.cur } });
     setTokens(r.tokens);
     $('#spinMsg').textContent = `Girando ${r.count} vezes... boa sorte!`;
     const best = r.results.find(x => x.prize.big) || r.results.find(x => !x.prize.is_loss) || r.results[0];
@@ -481,7 +485,7 @@ async function startAuto(total, stopOnWin) {
     if (document.visibilityState === 'hidden') { why = 'Pausamos o giro automático porque você saiu da página.'; break; }
     if (me.tokens < spinCost()) { why = 'Seus coins acabaram.'; break; }
     let r;
-    try { r = await api('/api/spin', { method: 'POST' }); }
+    try { r = await api('/api/spin', { method: 'POST', body: { room: Rooms.cur } }); }
     catch (err) {
       const w = /Aguarde (\d+)s/.exec(err.message);
       if (err.status === 429 && w) { await sleep(Number(w[1]) * 1000 + 200); continue; }   // intervalo mínimo entre giros
@@ -893,7 +897,93 @@ const Suspense = {
 
 // ---------- Roleta Lendária ----------
 let eventState = { legendary: null }, legendTimerId = null;
-const spinCost = () => (eventState.legendary ? eventState.legendary.cost : 1);
+// a Roleta Lendária substitui só a sala normal (a roleta de sempre)
+const legendActive = () => !!eventState.legendary && Rooms.cur === 'normal';
+const spinCost = () => (legendActive() ? eventState.legendary.cost : Rooms.cost());
+
+// ---------- Salas: roletas com custos diferentes (a tela de escolha aparece quando há mais de uma) ----------
+var Rooms = {
+  list: [], cur: 'normal', chosen: false, tabsKey: '', titleHTML: null,
+  multi() { return this.list.length > 1; },
+  room() { return this.list.find(r => r.key === this.cur) || null; },
+  cost() { return this.room()?.cost || 1; },
+  prizes() { return this.room()?.prizes || null; },
+  showLobby() { return this.multi() && !this.chosen; },
+  busy() { return wheel.spinning || Auto.on || document.body.classList.contains('is-spinning'); },
+  async load() {
+    const list = await api('/api/rooms').catch(() => null);
+    if (!list) return;
+    this.list = list;
+    if (!this.room() && !this.busy()) this.cur = 'normal';   // a sala foi desligada: volta para a roleta de sempre
+  },
+  enter(key) {
+    if (this.busy() || !this.list.some(r => r.key === key)) return;
+    const changed = key !== this.cur;
+    this.cur = key; this.chosen = true;
+    if (changed) { wheel.mode = 'idle'; wheel.setVariant(legendActive() ? 'legendary' : 'normal'); }
+    show(); load(); scrollTo({ top: 0, behavior: 'smooth' });
+  },
+  back() { if (this.busy()) return; this.chosen = false; show(); load(); scrollTo({ top: 0 }); },   // (load: saldo e salas atualizados)
+  label(r) { return `${r.cost} ${r.cost === 1 ? 'coin' : 'coins'}`; },
+  // cartão da sala normal durante a Roleta Lendária
+  view(r) { return r.key === 'normal' && eventState.legendary ? { ...r, cost: eventState.legendary.cost, tag: 'Roleta Lendária no ar', prizes: eventState.legendary.prizes } : r; },
+  paint() {
+    const multi = this.multi(), room = this.room();
+    document.body.classList.toggle('rooms-on', multi);
+    $('#roomBar').classList.toggle('hidden', !multi);
+    $('#roomBadge').classList.toggle('hidden', !multi);
+    $('#stageEyebrow').classList.toggle('hidden', multi);
+    $('#nextRoom').classList.toggle('hidden', !multi);
+    if (this.titleHTML === null) this.titleHTML = $('#stageTitle').innerHTML;
+    if (!multi || !room) { $('#stageTitle').innerHTML = this.titleHTML; $('#prizeChipsTitle').textContent = 'Prêmios em jogo'; return; }
+    document.body.style.setProperty('--rc', room.color);
+    const busy = this.busy();
+    const key = this.list.map(r => r.key + r.name + r.cost + r.color).join('|');
+    if (key !== this.tabsKey) {
+      this.tabsKey = key;
+      $('#roomTabs').innerHTML = this.list.map(r => `<button class="room-tab" type="button" role="tab" data-room="${r.key}" style="--c:${r.color}"><i></i>${esc(r.name.replace(/^Sala\s+/i, ''))} <b>${r.cost}</b></button>`).join('');
+    }
+    document.querySelectorAll('.room-tab').forEach(t => { const on = t.dataset.room === this.cur; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); t.disabled = busy && !on; });
+    $('#roomBack').disabled = busy;
+    const v = this.view(room);
+    $('#roomBadge span').textContent = `${room.name} · ${this.label(v)}`;
+    $('#stageTitle').innerHTML = legendActive() ? this.titleHTML
+      : room.top ? `Nesta sala o prêmio máximo é <span class="rc-text">${esc(room.top)}</span>` : esc(room.name);
+    $('#prizeChipsTitle').textContent = legendActive() ? 'Prêmios da Roleta Lendária' : `Prêmios da ${room.name}`;
+    const i = this.list.indexOf(room), next = this.list[i + 1], prev = this.list[i - 1];
+    const nr = next || prev;
+    $('#nextRoom').classList.toggle('hidden', !nr);
+    if (nr) {
+      $('#nextRoom').style.setProperty('--nc', nr.color);
+      $('#nextRoom').innerHTML = next
+        ? `<div class="card-label">Próxima sala</div><p>Na <b>${esc(next.name)}</b> (${this.label(next)} por giro) ${next.top ? `o prêmio máximo é <b class="big">${esc(next.top)}</b>.` : 'os prêmios são maiores.'}</p><button class="btn block sm" type="button" data-room="${next.key}" ${busy ? 'disabled' : ''}>Ir para a ${esc(next.name)} →</button>`
+        : `<div class="card-label">Você está na sala mais alta</div><p>Quer girar gastando menos? A <b>${esc(prev.name)}</b> custa ${this.label(prev)} por giro.</p><button class="btn block sm" type="button" data-room="${prev.key}" ${busy ? 'disabled' : ''}>← Ir para a ${esc(prev.name)}</button>`;
+    }
+    this.paintLobby();
+  },
+  paintLobby() {
+    const tokens = me ? me.tokens : 0;
+    $('#roomCards').innerHTML = this.list.map(r0 => {
+      const r = this.view(r0), ps = r.prizes.length ? r.prizes : [{ color: r.color }];
+      const seg = ps.map((p, i) => `${/^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#444'} ${i / ps.length * 100}% ${(i + 1) / ps.length * 100}%`).join(',');
+      const short = tokens < r.cost;
+      return `<button class="room${short ? ' locked' : ''}" type="button" data-room="${r.key}" style="--c:${r.color};--seg:${seg}">
+        ${r.tag ? `<span class="room-tag">${esc(r.tag)}</span>` : ''}
+        <span class="room-disc" aria-hidden="true"></span>
+        <span class="room-name"><i></i>${esc(r.name)}</span>
+        <span class="room-cost"><svg aria-hidden="true"><use href="#i-coin"/></svg><b>${r.cost}</b>${r.cost === 1 ? 'coin' : 'coins'} por giro</span>
+        ${r0.top ? `<span class="room-top"><small>Prêmio máximo</small><b>${esc(r0.top)}</b></span>` : ''}
+        ${r0.highlights.length ? `<span class="room-chips">${r0.highlights.map(h => `<span>${esc(h)}</span>`).join('')}</span>` : ''}
+        <span class="room-go">${short ? `Faltam ${r.cost - tokens} coins` : 'Entrar na sala →'}</span>
+      </button>`;
+    }).join('');
+  },
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('#roomCards [data-room], #roomTabs [data-room], #nextRoom [data-room]');
+  if (b && !b.disabled) Rooms.enter(b.dataset.room);
+});
+$('#roomBack').onclick = () => Rooms.back();
 
 async function loadEvent() {
   let ev;
@@ -907,7 +997,8 @@ function applyLegend() {
   const L = eventState.legendary;
   document.body.classList.toggle('legend-on', !!L);
   $('#legendBanner').classList.toggle('hidden', !L);
-  [wheel, mini].forEach(w => w.setVariant(L ? 'legendary' : 'normal'));
+  mini.setVariant(L ? 'legendary' : 'normal');
+  if (!wheel.spinning) wheel.setVariant(L && Rooms.cur === 'normal' ? 'legendary' : 'normal');
   clearInterval(legendTimerId);
   if (L) {
     const end = new Date(L.until).getTime();
@@ -935,11 +1026,12 @@ function applyLegend() {
 }
 $('#legendGo').onclick = () => {
   $('#legendModal').classList.add('hidden');
+  if (me && Rooms.multi()) Rooms.enter('normal');
   if (me) { $('#wheelWrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   else document.querySelector('.auth-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 };
 $('#legendClose').onclick = () => $('#legendModal').classList.add('hidden');
-$('#legendBanner').onclick = () => (me ? $('#wheelWrap') : document.querySelector('.auth-card'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+$('#legendBanner').onclick = () => (me && Rooms.multi() && Rooms.enter('normal'), me ? $('#wheelWrap') : document.querySelector('.auth-card'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 setInterval(() => { if (document.visibilityState === 'visible') loadEvent(); }, 20000);
 
 // ---------- menu do jogador ----------

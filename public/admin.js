@@ -300,17 +300,65 @@ function paintPreview() {
   if (typeof Wheel === 'undefined') return;
   if (!pvWheel) { pvWheel = new Wheel($('#pvWheel')); pvWheel.mode = 'preview'; }   // parada (sem o giro lento)
   const live = prizes.filter(p => p.wheel === pvKind && p.active && p.probability > 0 && (p.quantity === null || p.quantity > 0));
-  pvWheel.angle = 0; pvWheel.setVariant(pvKind); pvWheel.setPrizes(live.map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })));
-  document.querySelectorAll('#pvSwitch [data-pv]').forEach(b => b.classList.toggle('primary', b.dataset.pv === pvKind));
+  pvWheel.angle = 0; pvWheel.setVariant(pvKind === 'legendary' ? 'legendary' : 'normal'); pvWheel.setPrizes(live.map(p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss })));
+  $('#pvSwitch').textContent = wheelName(pvKind);
 }
-$('#pvSwitch').onclick = e => { const b = e.target.closest('[data-pv]'); if (!b) return; pvKind = b.dataset.pv; paintPreview(); loadEconomics(); };
+
+// ---------- salas ----------
+let roomsList = [];
+const wheelName = k => k === 'legendary' ? 'Roleta Lendária' : (roomsList.find(r => r.key === k) || { name: 'Roleta normal' }).name;
+async function loadRooms() {
+  roomsList = await api('/api/admin/rooms');
+  $('#roomsBody').innerHTML = roomsList.map((r, i) => {
+    const sit = !r.active ? '<span class="badge bad">Desligada</span>'
+      : !r.live_prizes ? '<span class="badge wait">Sem prêmios: não aparece</span>' : '<span class="badge ok">Aparece no site</span>';
+    return `<tr data-room="${r.key}">
+      <td><input name="name" value="${esc(r.name)}" maxlength="30" aria-label="Nome da sala" style="min-width:140px"></td>
+      <td><input name="cost" type="number" min="1" max="10000" step="1" value="${r.cost}" aria-label="Custo por giro" style="width:90px"> <small class="hint">coins</small></td>
+      <td><input name="color" type="color" value="${esc(r.color)}" aria-label="Cor da sala"></td>
+      <td><input name="tag" value="${esc(r.tag)}" maxlength="24" placeholder="Ex.: Maiores prêmios" aria-label="Selo"></td>
+      <td>${i === 0 ? '<span class="hint" title="A primeira sala é a roleta de sempre">sempre</span>' : `<label class="check" style="margin:0"><input type="checkbox" name="active" ${r.active ? 'checked' : ''} aria-label="Ligada"></label>`}</td>
+      <td>${sit}<br><small class="hint">${r.live_prizes} ${r.live_prizes === 1 ? 'prêmio ativo' : 'prêmios ativos'}</small></td>
+      <td><div class="row"><button class="btn sm primary" data-act="save" type="button">Salvar</button><button class="btn sm" data-act="prizes" type="button">Prêmios</button></div></td>
+    </tr>`;
+  }).join('');
+  const opts = roomsList.map(r => `<option value="${r.key}">${esc(r.name)} (${r.cost} ${r.cost === 1 ? 'coin' : 'coins'})</option>`).join('') + '<option value="legendary">Roleta Lendária</option>';
+  const sel = $('#prizeWheel'), cur = sel.value; sel.innerHTML = opts; sel.value = cur && [...sel.options].some(o => o.value === cur) ? cur : pvKind;
+  paintWheelPick();
+}
+function paintWheelPick() {
+  $('#wheelPick').innerHTML = '<span class="hint">Prêmios da roleta:</span>' + roomsList.concat([{ key: 'legendary', name: 'Roleta Lendária', color: '#8b6cff' }]).map(r =>
+    `<button class="btn sm${r.key === pvKind ? ' primary' : ''}" type="button" data-pv="${r.key}"><span class="dot" style="background:${esc(r.color)}"></span>${esc(r.name)}${r.cost ? ` · ${r.cost}` : ''}</button>`).join('');
+}
+function pickWheel(k) {
+  pvKind = k; paintWheelPick();
+  if (!$('#prizeForm').id.value) $('#prizeWheel').value = k;   // novo prêmio já vai para a roleta escolhida
+  loadPrizes();
+}
+$('#wheelPick').onclick = e => { const b = e.target.closest('[data-pv]'); if (b) pickWheel(b.dataset.pv); };
+$('#roomsBody').onclick = async e => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  const tr = btn.closest('tr'), key = tr.dataset.room;
+  if (btn.dataset.act === 'prizes') { pickWheel(key); $('#wheelPick').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  const q = n => tr.querySelector(`[name=${n}]`);
+  const body = { name: q('name').value, cost: Number(q('cost').value), color: q('color').value, tag: q('tag').value };
+  if (q('active')) body.active = q('active').checked;
+  btn.disabled = true;
+  try {
+    const r = await api('/api/admin/rooms/' + key, { method: 'PUT', body });
+    $('#roomsMsg').className = 'msg ok';
+    $('#roomsMsg').textContent = `${r.name} salva. ` + (r.visible ? 'Ela aparece para os jogadores.' : r.active ? 'Ela está ligada, mas só aparece quando tiver prêmios ativos.' : 'Ela está desligada e não aparece para os jogadores.');
+    await loadRooms(); loadPrizes();
+  } catch (err) { $('#roomsMsg').className = 'msg err'; $('#roomsMsg').textContent = err.message; }
+  btn.disabled = false;
+};
 
 // ---------- calculadora de retorno ----------
 const pct = (x, d = 0) => (x * 100).toFixed(d).replace('.', ',') + '%';
 async function loadEconomics() {
   const e = await api('/api/admin/prizes/economics?wheel=' + pvKind);
   $('#econPlan').classList.add('hidden');
-  $('#econWheel').textContent = pvKind === 'legendary' ? `Roleta Lendária · giro de ${e.coins} coins` : 'Roleta normal · giro de 1 coin';
+  $('#econWheel').textContent = `${wheelName(pvKind)} · giro de ${e.coins} ${e.coins === 1 ? 'coin' : 'coins'}`;
   if (!e.prizes.length) { $('#econBody').innerHTML = 'Nenhum prêmio ativo nesta roleta.'; return; }
   if (!e.price_cents) { $('#econBody').innerHTML = 'Defina o <b>preço do coin</b> na aba Loja de coins para ver o retorno.'; return; }
   const level = e.rtp > 1 ? 'bad' : e.rtp > 0.8 ? 'warn' : 'ok';
@@ -348,12 +396,14 @@ $('#econPreview').onclick = async () => {
 };
 
 async function loadPrizes() {
+  if (!roomsList.length) await loadRooms().catch(() => {});
   prizes = await api('/api/admin/prizes');
   const live = prizes.filter(p => p.active && p.probability > 0 && (p.quantity === null || p.quantity > 0));
   // cada roleta (normal e Lendária) tem as próprias chances
   const liveTotal = w => live.filter(p => p.wheel === w).reduce((s, p) => s + p.probability, 0);
   const pos = {}, count = w => prizes.filter(p => p.wheel === w).length;
-  $('#prizesBody').innerHTML = prizes.map(p => {
+  const shown = prizes.filter(p => p.wheel === pvKind);   // só a roleta escolhida (cada roleta tem as próprias chances)
+  $('#prizesBody').innerHTML = shown.map(p => {
     const isLive = live.includes(p), tot = liveTotal(p.wheel);
     const n = pos[p.wheel] = (pos[p.wheel] || 0) + 1;
     const ch = isLive && tot ? p.probability / tot : 0;
@@ -374,20 +424,20 @@ async function loadPrizes() {
       <td>${status}</td>
       <td><div class="row"><button class="btn sm" data-act="edit">Editar</button><button class="btn sm danger" data-act="del">Excluir</button></div></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="9" class="hint">Nenhum prêmio cadastrado ainda.</td></tr>';
+  }).join('') || `<tr><td colspan="9" class="hint">Nenhum prêmio na ${esc(wheelName(pvKind))} ainda. Cadastre no formulário acima (em "Em qual roleta", escolha ${esc(wheelName(pvKind))}).</td></tr>`;
   paintPreview(); loadEconomics();
 
   const sumLine = (w, label) => {
     const total = prizes.filter(p => p.active && p.wheel === w).reduce((s, p) => s + p.probability, 0);
-    if (w === 'legendary' && !total) return '';
+    if (!total) return '';
     return `<div>${label}: soma das probabilidades (ativos) <b style="color:${Math.abs(total - 100) < 0.001 ? 'var(--ok)' : 'var(--gold)'}">${+total.toFixed(2)}%</b>` +
       (Math.abs(total - 100) < 0.001 ? '' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").') + '</div>';
   };
-  $('#probTotal').innerHTML = sumLine('normal', 'Roleta normal') + sumLine('legendary', 'Roleta Lendária');
+  $('#probTotal').innerHTML = sumLine(pvKind, wheelName(pvKind));
 }
 
 function resetPrizeForm() {
-  const f = $('#prizeForm'); f.reset(); f.id.value = ''; f.active.checked = true;
+  const f = $('#prizeForm'); f.reset(); f.id.value = ''; f.active.checked = true; $('#prizeWheel').value = pvKind;
   $('#prizeFormTitle').textContent = 'Novo prêmio';
 }
 $('#prizeCancel').onclick = resetPrizeForm;
@@ -440,7 +490,7 @@ async function loadSpins() {
     <td>${esc(s.name)}${s.blocked ? ' <span class="badge bad">Bloqueado</span>' : ''}</td>
     <td>${esc(s.email)}<br><small class="hint">${esc(fmtPhone(s.phone))}</small></td>
     <td>${s.platform_id ? `<code>${esc(s.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
-    <td>${s.is_loss ? '<span class="hint">' + esc(s.prize_name) + '</span>' : '<b>' + esc(s.prize_name) + '</b>'}</td>
+    <td>${s.is_loss ? '<span class="hint">' + esc(s.prize_name) + '</span>' : '<b>' + esc(s.prize_name) + '</b>'}${s.room_name ? `<br><small class="hint">${esc(s.room_name)}</small>` : ''}</td>
     <td>${s.is_loss ? '—' : `<button class="btn sm ${s.delivered ? 'ghost' : 'primary'}" data-delivered="${s.delivered ? 0 : 1}">${s.delivered ? 'Entregue' : 'Marcar entregue'}</button>`}</td>
   </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum giro encontrado.</td></tr>';
   loadStats();
@@ -507,6 +557,7 @@ const EVENT_NAMES = {
   referral_rejected: ['Convite recusado', 'bad'],
   code_invalid: ['Código de coins errado', 'wait'],
   prizes_rebalanced: ['Probabilidades ajustadas', 'ok'],
+  room_changed: ['Sala alterada', 'ok'],
   auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
   user_blocked: ['Usuário bloqueado', 'wait'], user_unblocked: ['Usuário desbloqueado', 'ok'],
 };

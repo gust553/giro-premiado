@@ -23,6 +23,7 @@ const backup = require('./backup');
 const activity = require('./activity');
 const codes = require('./codes');
 const support = require('./support');
+const rooms = require('./rooms');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -155,8 +156,8 @@ function requireAdmin(req, res, next) {
 
 // ID da plataforma: pedido no cadastro só quando ativado no admin
 const pidRequired = () => getSetting('require_platform_id', '1') === '1';
-const approvalRequired = () => getSetting('require_approval', '1') === '1';
-const winnersShown = () => getSetting('show_winners', '0') === '1';   // letreiro "AO VIVO" com os últimos ganhadores (desligado por padrão)   // 0 = contas novas já entram aprovadas
+const approvalRequired = () => getSetting('require_approval', '1') === '1';   // 0 = contas novas já entram aprovadas
+const winnersShown = () => getSetting('show_winners', '0') === '1';   // letreiro "AO VIVO" com os últimos ganhadores (desligado por padrão)
 
 // e-mail canônico: ignora "+apelido" e, no Gmail, os pontos (maria+1@gmail.com = m.aria@gmail.com = maria@gmail.com)
 function canonEmail(e) {
@@ -174,12 +175,27 @@ function publicUser(u) {
 }
 
 // Prêmios que aparecem na roleta e podem sair: ativos, com estoque e probabilidade > 0
-// kind: 'normal' (roleta de sempre) ou 'legendary' (Roleta Lendária)
+// kind: chave da sala ('normal' = roleta de sempre, 'sala2'...'sala5') ou 'legendary' (Roleta Lendária)
 function wheelPrizes(kind = 'normal') {
   return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big, value_cents FROM prizes
     WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) AND wheel = ? ORDER BY sort, id`).all(kind);
 }
 const publicPrize = p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss });
+const wheelKind = k => (k === 'legendary' || rooms.isRoom(k) ? k : 'normal');
+
+// Salas que o jogador pode escolher: a normal e as ligadas que já têm prêmios (uma sala vazia não aparece)
+function availableRooms() {
+  return rooms.list().filter(r => r.active).map(r => {
+    const prizes = wheelPrizes(r.key);
+    if (!prizes.length) return null;
+    const wins = prizes.filter(p => !p.is_loss);
+    // prêmio máximo: o de maior valor (sem valor informado, o mais raro)
+    const top = wins.slice().sort((a, b) => (b.value_cents || 0) - (a.value_cents || 0) || a.probability - b.probability)[0];
+    const highlights = wins.slice().sort((a, b) => (b.value_cents || 0) - (a.value_cents || 0) || a.probability - b.probability)
+      .filter(p => p !== top).map(p => p.name).filter((n, i, a) => a.indexOf(n) === i).slice(0, 3);
+    return { key: r.key, name: r.name, cost: r.cost, color: r.color, tag: r.tag, top: top ? top.name : null, highlights, prizes: prizes.map(publicPrize) };
+  }).filter(Boolean);
+}
 
 // ---------- resgate ----------
 function redeemConfig() {
@@ -421,8 +437,9 @@ app.get('/api/ref/:code', af.limit('ref_lookup', 30, 600_000), (req, res) => {
 app.get('/api/affiliate', requireUser, (req, res) => res.json(aff.userSummary(req.user)));
 
 app.get('/api/wheel', (req, res) => {
-  res.json(wheelPrizes(req.query.kind === 'legendary' ? 'legendary' : 'normal').map(publicPrize));
+  res.json(wheelPrizes(wheelKind(req.query.kind)).map(publicPrize));
 });
+app.get('/api/rooms', (req, res) => res.json(availableRooms()));
 
 // evento do momento (Roleta Lendária) e tema sazonal
 app.get('/api/event', (req, res) => {
@@ -472,12 +489,17 @@ function spinBatch(req, count) {
   return tx(() => {
     const user = db.prepare('SELECT tokens, blocked FROM users WHERE id = ?').get(req.user.id);
     if (user.blocked) throw fail(403, 'Sua conta está bloqueada.');
-    // Roleta Lendária no ar? usa os prêmios dela e o custo dela
-    const legendary = !!events.legendUntil() && events.legendaryPrizes().length > 0;
-    const kind = legendary ? 'legendary' : 'normal', cost = legendary ? events.legendConfig().cost : 1;
+    // sala escolhida (sem sala = a roleta de sempre). Salas desligadas ou sem prêmios não aceitam giros.
+    const roomKey = req.body?.room == null || req.body.room === '' ? 'normal' : String(req.body.room);
+    const room = rooms.get(roomKey);
+    if (!room || !room.active) throw fail(400, 'Esta sala não está disponível. Escolha outra sala.');
+    // Roleta Lendária no ar? substitui a sala normal (com os prêmios e o custo dela)
+    const legendary = roomKey === 'normal' && !!events.legendUntil() && events.legendaryPrizes().length > 0;
+    const kind = legendary ? 'legendary' : roomKey, cost = legendary ? events.legendConfig().cost : room.cost;
     if (user.tokens < cost * count) throw fail(400, count > 1
       ? `Para ${count} giros você precisa de ${cost * count} coins (você tem ${user.tokens}).`
-      : legendary ? `A Roleta Lendária custa ${cost} coins por giro.` : 'Você não tem coins para girar.');
+      : legendary ? `A Roleta Lendária custa ${cost} coins por giro.`
+      : cost > 1 ? `Na ${room.name} cada giro custa ${cost} coins (você tem ${user.tokens}).` : 'Você não tem coins para girar.');
     let prizes = wheelPrizes(kind);
     if (!prizes.length || prizes.reduce((s, p) => s + p.probability, 0) <= 0) throw fail(503, 'A roleta está sem prêmios no momento.');
     const wheel = prizes.map(publicPrize);   // a roleta como estava na hora (a animação para no lugar certo)
@@ -492,8 +514,8 @@ function spinBatch(req, count) {
       for (const p of prizes) { if (r < p.probability) { prize = p; break; } r -= p.probability; }
       if (prize.quantity !== null) db.prepare('UPDATE prizes SET quantity = quantity - 1 WHERE id = ? AND quantity > 0').run(prize.id);
       const code = prize.is_loss ? null : af.redeemCode();
-      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device, legendary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device, legendary ? 1 : 0);
+      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device, legendary, room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device, legendary ? 1 : 0, roomKey);
       const spin = { id: Number(ins.lastInsertRowid), code, prize_name: prize.name, is_loss: prize.is_loss };
       results.push({ prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss, big: !!prize.big && !prize.is_loss }, code, redeem: redeemFor(req.user, spin) });
     }
@@ -501,7 +523,7 @@ function spinBatch(req, count) {
     const charge = cost * results.length;
     if (!db.prepare('UPDATE users SET tokens = tokens - ? WHERE id = ? AND tokens >= ?').run(charge, req.user.id, charge).changes)
       throw fail(400, 'Você não tem coins para girar.');
-    return { results, wheel, legendary, cost, tokens: user.tokens - charge };
+    return { results, wheel, legendary, cost, room: roomKey, roomName: room.name, tokens: user.tokens - charge };
   });
 }
 // aviso para o admin: prêmios para entregar
@@ -509,8 +531,8 @@ function notifyPrizes(req, b) {
   const won = b.results.filter(x => !x.prize.is_loss);
   if (!won.length) return;
   if (won.length === 1) return activity.add('prize_won', { link: 'spins:' + won[0].code, title: `🏆 ${req.user.name} ganhou ${won[0].prize.name}`,
-    body: `Código do resgate ${won[0].code}${b.legendary ? ' · Roleta Lendária' : ''}. Entregue quando o ganhador chamar.` });
-  activity.add('prize_won', { link: 'spins:' + req.user.email, title: `🏆 ${req.user.name} ganhou ${won.length} prêmios em ${b.results.length} giros`,
+    body: `Código do resgate ${won[0].code}${b.legendary ? ' · Roleta Lendária' : b.room !== 'normal' ? ' · ' + b.roomName : ''}. Entregue quando o ganhador chamar.` });
+  activity.add('prize_won', { link: 'spins:' + req.user.email, title: `🏆 ${req.user.name} ganhou ${won.length} prêmios em ${b.results.length} giros${b.room !== 'normal' && !b.legendary ? ' na ' + b.roomName : ''}`,
     body: won.map(w => `${w.prize.name} (${w.code})`).join(', ').slice(0, 280) });
 }
 const spinError = (res, e) => { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao girar a roleta.' }); if (!e.status) console.error(e); };
@@ -522,7 +544,7 @@ app.post('/api/spin', af.limit('spin', 60, 60_000), requireUser, (req, res) => {
     const b = spinBatch(req, 1), one = b.results[0];
     af.touchDevice(req.user.id, req);
     notifyPrizes(req, b);
-    res.json({ prize: one.prize, wheel: b.wheel, legendary: b.legendary, cost: b.cost, tokens: b.tokens, code: one.code, redeem: one.redeem });
+    res.json({ prize: one.prize, wheel: b.wheel, legendary: b.legendary, cost: b.cost, room: b.room, tokens: b.tokens, code: one.code, redeem: one.redeem });
   } catch (e) { spinError(res, e); }
 });
 
@@ -836,13 +858,13 @@ function validPrize(b) {
     if (!Number.isInteger(value_cents) || value_cents < 0 || value_cents > 100_000_000) return { error: 'Valor do prêmio inválido.' };
   } else value_cents = events.valueFromName(name);
   return { name, color, quantity, probability, is_loss: b.is_loss ? 1 : 0, active: b.active === false ? 0 : 1,
-    wheel: b.wheel === 'legendary' ? 'legendary' : 'normal', big: b.big && !b.is_loss ? 1 : 0, value_cents };
+    wheel: wheelKind(b.wheel), big: b.big && !b.is_loss ? 1 : 0, value_cents };
 }
 
 // Calculadora de retorno: quanto cada giro paga em média em prêmios, comparado com o que o jogador paga pelo giro
 function economics(kind) {
   const live = wheelPrizes(kind), total = live.reduce((s, p) => s + p.probability, 0);
-  const coins = kind === 'legendary' ? events.legendConfig().cost : 1;
+  const coins = kind === 'legendary' ? events.legendConfig().cost : (rooms.get(kind) || { cost: 1 }).cost;
   const priceCents = shop.getConfig().tokenPriceCents * coins;
   const prizes = live.map(p => {
     const chance = total ? p.probability / total : 0;
@@ -876,6 +898,19 @@ app.get('/api/admin/prizes', (req, res) => {
   res.json(db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM spins s WHERE s.prize_id = p.id) AS won FROM prizes p ORDER BY p.wheel = 'legendary', p.sort, p.id`).all());
 });
 
+// salas: nome, custo por giro, cor, selo e se está ligada
+app.get('/api/admin/rooms', (req, res) => {
+  const counts = Object.fromEntries(db.prepare(`SELECT wheel, COUNT(*) c FROM prizes WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) GROUP BY wheel`).all().map(r => [r.wheel, r.c]));
+  res.json(rooms.list().map(r => ({ ...r, live_prizes: counts[r.key] || 0 })));
+});
+app.put('/api/admin/rooms/:key', (req, res) => {
+  try {
+    const before = rooms.get(req.params.key), r = rooms.update(req.params.key, req.body || {});
+    if (before && (before.active !== r.active || before.cost !== r.cost)) af.logEvent('room_changed', { req, detail: `${r.name} · ${r.active ? 'ligada' : 'desligada'} · ${r.cost} coins` });
+    res.json({ ...r, visible: availableRooms().some(x => x.key === r.key) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao salvar a sala.' }); }
+});
+
 app.post('/api/admin/prizes', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
@@ -895,9 +930,9 @@ app.put('/api/admin/prizes/:id', (req, res) => {
 });
 
 // calculadora de retorno e ajuste automático das chances
-app.get('/api/admin/prizes/economics', (req, res) => res.json(economics(req.query.wheel === 'legendary' ? 'legendary' : 'normal')));
+app.get('/api/admin/prizes/economics', (req, res) => res.json(economics(wheelKind(req.query.wheel))));
 app.post('/api/admin/prizes/rebalance', (req, res) => {
-  const kind = req.body?.wheel === 'legendary' ? 'legendary' : 'normal', rtp = Number(req.body?.rtp);
+  const kind = wheelKind(req.body?.wheel), rtp = Number(req.body?.rtp);
   if (!Number.isFinite(rtp) || rtp < 1 || rtp > 95) return res.status(400).json({ error: 'Retorno desejado: de 1% a 95%.' });
   try {
     const plan = rebalance(kind, rtp);
@@ -979,11 +1014,12 @@ app.get('/api/admin/spins', (req, res) => {
     where.push('(s.code LIKE ? OR CAST(s.id AS TEXT) = ? OR u.name LIKE ? OR u.email LIKE ? OR u.platform_id LIKE ?)');
     args.push(`%${q.toUpperCase()}%`, q, `%${q}%`, `%${q}%`, `%${q}%`);
   }
-  res.json(db.prepare(`SELECT s.id, s.code, s.prize_name, s.is_loss, s.delivered, s.created_at, s.ip,
+  const names = Object.fromEntries(rooms.list().map(r => [r.key, r.name]));
+  res.json(db.prepare(`SELECT s.id, s.code, s.prize_name, s.is_loss, s.delivered, s.created_at, s.ip, s.room, s.legendary,
       u.name, u.email, u.phone, u.platform_id, u.blocked
     FROM spins s JOIN users u ON u.id = s.user_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY s.id DESC LIMIT 300`).all(...args).map(s => ({ ...s, code: spinCode(s) })));
+    ORDER BY s.id DESC LIMIT 300`).all(...args).map(s => ({ ...s, code: spinCode(s), room_name: s.legendary ? 'Roleta Lendária' : s.room && s.room !== 'normal' ? names[s.room] || null : null })));
 });
 
 app.patch('/api/admin/spins/:id', (req, res) => {
