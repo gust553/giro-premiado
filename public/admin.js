@@ -356,7 +356,7 @@ $('#roomsBody').onclick = async e => {
 // ---------- calculadora de retorno ----------
 const pct = (x, d = 0) => (x * 100).toFixed(d).replace('.', ',') + '%';
 async function loadEconomics() {
-  const e = await api('/api/admin/prizes/economics?wheel=' + pvKind);
+  const e = econ = await api('/api/admin/prizes/economics?wheel=' + pvKind);
   $('#econPlan').classList.add('hidden');
   $('#econWheel').textContent = `${wheelName(pvKind)} · giro de ${e.coins} ${e.coins === 1 ? 'coin' : 'coins'}`;
   if (!e.prizes.length) { $('#econBody').innerHTML = 'Nenhum prêmio ativo nesta roleta.'; return; }
@@ -382,7 +382,7 @@ $('#econPreview').onclick = async () => {
   try {
     const r = await api('/api/admin/prizes/rebalance', { method: 'POST', body: { wheel: pvKind, rtp: Number($('#econTarget').value) } });
     box.innerHTML = `<p><b>Retorno ${pct(r.before)} → ${pct(r.after)}</b> · chance de ganhar algo passa a ${pct(r.win_chance_after, 1)}</p>
-      <div class="table-wrap"><table><thead><tr><th>Prêmio</th><th>Probabilidade hoje</th><th>Nova</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Prêmio</th><th>Chance hoje</th><th>Nova</th></tr></thead><tbody>
       ${r.changes.map(c => `<tr><td>${esc(c.name)}</td><td>${String(c.from).replace('.', ',')}%</td><td><b>${String(c.to).replace('.', ',')}%</b></td></tr>`).join('')}
       </tbody></table></div>
       <div class="row"><button class="btn primary" id="econApply" type="button">Aplicar estas probabilidades</button><button class="btn ghost" id="econCancel" type="button">Cancelar</button></div>`;
@@ -402,13 +402,18 @@ async function loadPrizes() {
   // cada roleta (normal e Lendária) tem as próprias chances
   const liveTotal = w => live.filter(p => p.wheel === w).reduce((s, p) => s + p.probability, 0);
   const pos = {}, count = w => prizes.filter(p => p.wheel === w).length;
-  const shown = prizes.filter(p => p.wheel === pvKind);   // só a roleta escolhida (cada roleta tem as próprias chances)
+  const all = prizes.filter(p => p.wheel === pvKind);   // só a roleta escolhida (cada roleta tem as próprias chances)
+  const inactive = all.filter(p => !p.active).length;
+  const shown = all.filter(p => p.active || showInactive);
   $('#prizesBody').innerHTML = shown.map(p => {
     const isLive = live.includes(p), tot = liveTotal(p.wheel);
     const n = pos[p.wheel] = (pos[p.wheel] || 0) + 1;
     const ch = isLive && tot ? p.probability / tot : 0;
-    const real = ch ? `${(ch * 100).toFixed(ch < 0.01 ? 3 : 2).replace('.', ',')}%<br><small class="hint">1 a cada ${Math.round(1 / ch).toLocaleString('pt-BR')} giros</small>` : '—';
-    const val = p.is_loss ? '<span class="hint">—</span>' : p.value_cents == null ? '<span class="badge wait">informe</span>' : brl(p.value_cents);
+    const real = ch ? `${(ch * 100).toFixed(ch < 0.01 ? 3 : 2).replace('.', ',')}%<br><small class="hint">1 a cada ${everyN(ch)} giros</small>` : '—';
+    const coinName = !p.coins && !p.is_loss && /\d+\s*coins?\b/i.test(p.name);   // parece prêmio em coins, mas o campo não foi preenchido
+    const val = p.is_loss ? '<span class="hint">—</span>' : p.coins ? `<span class="badge ok">+${p.coins} coins</span><br><small class="hint">entra no saldo</small>`
+      : coinName ? '<span class="badge wait" title="Edite e preencha &quot;Prêmio em coins&quot; para os coins entrarem no saldo na hora">informe os coins</span>'
+      : p.value_cents == null ? '<span class="badge wait">informe</span>' : brl(p.value_cents);
     const status = !p.active ? '<span class="badge bad">Inativo</span>'
       : p.quantity === 0 ? '<span class="badge wait">Esgotado</span>'
       : p.probability <= 0 ? '<span class="badge wait">0% chance</span>' : '<span class="badge ok">Na roleta</span>';
@@ -418,23 +423,99 @@ async function loadPrizes() {
         ${p.wheel === 'legendary' ? ' <span class="badge legend">Lendária</span>' : ''}${p.big ? ' <span class="badge wait">BIG WIN</span>' : ''}</td>
       <td>${val}</td>
       <td>${p.quantity === null ? '∞ ilimitado' : p.quantity}</td>
-      <td>${p.probability}%</td>
-      <td>${real}</td>
+      <td>${inEditor(p) ? `<div class="prob-cell"><input class="prob-in" data-id="${p.id}" type="number" min="0" max="100" step="any" inputmode="decimal" value="${p.probability}" aria-label="Chance de ${esc(p.name)} em %"><span>%</span></div>`
+        : `<span class="hint">${p.probability}%</span>`}</td>
+      <td class="real-cell">${real}</td>
       <td>${p.won}</td>
       <td>${status}</td>
       <td><div class="row"><button class="btn sm" data-act="edit">Editar</button><button class="btn sm danger" data-act="del">Excluir</button></div></td>
     </tr>`;
-  }).join('') || `<tr><td colspan="9" class="hint">Nenhum prêmio na ${esc(wheelName(pvKind))} ainda. Cadastre no formulário acima (em "Em qual roleta", escolha ${esc(wheelName(pvKind))}).</td></tr>`;
-  paintPreview(); loadEconomics();
+  }).join('') || `<tr><td colspan="9" class="hint">${all.length ? 'Todos os prêmios desta roleta estão inativos.' : `Nenhum prêmio na ${esc(wheelName(pvKind))} ainda. Cadastre no formulário acima (em "Em qual roleta", escolha ${esc(wheelName(pvKind))}).`}</td></tr>`;
+  $('#inactiveToggle').classList.toggle('hidden', !inactive);
+  $('#inactiveToggle').textContent = showInactive ? `Esconder inativos (${inactive})` : `Mostrar inativos (${inactive})`;
+  paintPreview(); await loadEconomics().catch(() => {});
+  paintChances();
+  return;
 
-  const sumLine = (w, label) => {
-    const total = prizes.filter(p => p.active && p.wheel === w).reduce((s, p) => s + p.probability, 0);
-    if (!total) return '';
-    return `<div>${label}: soma das probabilidades (ativos) <b style="color:${Math.abs(total - 100) < 0.001 ? 'var(--ok)' : 'var(--gold)'}">${+total.toFixed(2)}%</b>` +
-      (Math.abs(total - 100) < 0.001 ? '' : ' — o ideal é somar 100%. Se não somar, as chances são proporcionais (veja "chance real").') + '</div>';
-  };
-  $('#probTotal').innerHTML = sumLine(pvKind, wheelName(pvKind));
 }
+
+// ---------- editor de chances: a soma dos prêmios que podem sair dá 100%, então o número digitado é a chance real ----------
+let showInactive = false, econ = null;
+const inEditor = p => p.active && (p.quantity === null || p.quantity > 0);   // ativos e com estoque (os que podem sair)
+const fmtPct = x => String(+x.toFixed(3)).replace('.', ',') + '%';
+function chanceRows() { return [...document.querySelectorAll('.prob-in')].map(i => ({ id: Number(i.dataset.id), el: i, v: Math.max(0, Number(String(i.value).replace(',', '.')) || 0) })); }
+function prizeValue(p) {
+  if (p.is_loss) return 0;
+  if (p.coins) return econ && econ.coins ? p.coins * econ.price_cents / econ.coins : null;
+  return p.value_cents;
+}
+function paintChances() {
+  const rows = chanceRows(), bar = $('#probTotal');
+  if (!rows.length) { bar.innerHTML = ''; return; }
+  const sum = rows.reduce((s, r) => s + r.v, 0), exact = Math.abs(sum - 100) < 0.0005;
+  const dirty = rows.some(r => Math.abs(r.v - (prizes.find(p => p.id === r.id)?.probability ?? 0)) > 1e-9);
+  rows.forEach(r => {
+    const ch = sum ? r.v / sum : 0, cell = r.el.closest('tr').querySelector('.real-cell');
+    cell.innerHTML = ch ? `${fmtPct(ch * 100)}<br><small class="hint">1 a cada ${everyN(ch)} giros</small>` : '—';
+    r.el.classList.toggle('changed', Math.abs(r.v - (prizes.find(p => p.id === r.id)?.probability ?? 0)) > 1e-9);
+  });
+  // retorno ao vivo (com os valores dos prêmios e o preço do giro)
+  let ev = 0, missing = false, win = 0;
+  rows.forEach(r => { const p = prizes.find(x => x.id === r.id), v = prizeValue(p), ch = sum ? r.v / sum : 0;
+    if (!p.is_loss) win += ch; if (v == null && !p.is_loss) missing = true; else ev += ch * (v || 0); });
+  const price = econ?.price_cents || 0, rtp = price ? ev / price : null;
+  const level = rtp == null ? '' : rtp > 1 ? 'bad' : rtp > 0.8 ? 'warn' : 'ok';
+  bar.innerHTML = `<div class="chance-bar ${exact ? 'ok' : 'off'}">
+      <div class="cb-sum"><small>Soma das chances</small><b>${fmtPct(sum)}</b>
+        <span>${exact ? '✓ certo: cada número é a chance real' : sum < 100 ? `faltam ${fmtPct(100 - sum)} para 100%` : `passou ${fmtPct(sum - 100)} de 100%`}</span></div>
+      <div><small>Chance de ganhar algo</small><b>${fmtPct(win * 100)}</b></div>
+      <div class="${level ? 'econ-' + level : ''}"><small>Retorno ao jogador</small><b>${rtp == null ? '—' : pct(rtp)}</b>${missing ? '<span>falta o valor de algum prêmio</span>' : ''}</div>
+    </div>
+    <div class="row chance-actions">
+      <button class="btn sm" type="button" id="chFill" ${exact ? 'disabled' : ''} title="Os prêmios ficam como estão e os &quot;Não foi dessa vez&quot; completam até 100%">Completar com "Não foi dessa vez"</button>
+      <button class="btn sm" type="button" id="chScale" ${exact || !sum ? 'disabled' : ''} title="Todas as chances mudam na mesma proporção até somar 100%">Ajustar tudo para 100%</button>
+      <button class="btn sm ghost" type="button" id="chUndo" ${dirty ? '' : 'disabled'}>Desfazer</button>
+      <button class="btn sm primary" type="button" id="chSave" ${dirty && exact ? '' : 'disabled'}>Salvar chances</button>
+    </div>
+    <div id="chMsg" class="msg"></div>
+    <p class="hint">Digite as chances direto na coluna <b>Chance (%)</b>. Elas só podem ser salvas quando somarem 100%. Prêmios esgotados ou inativos ficam fora da conta.</p>`;
+}
+const round3 = x => Math.round(x * 1000) / 1000;
+// deixa a soma exatamente em 100,000% (a sobra de arredondamento vai para a maior chance da lista)
+function fix100(vals, pick) {
+  const units = vals.map(v => Math.max(0, Math.round(v * 1000))); const diff = 100000 - units.reduce((a, b) => a + b, 0);
+  const idx = (pick && pick.length ? pick : units.map((_, i) => i)).reduce((best, i) => units[i] > units[best] ? i : best, (pick && pick[0]) ?? 0);
+  units[idx] = Math.max(0, units[idx] + diff); return units.map(u => u / 1000);
+}
+$('#probTotal').addEventListener('click', async e => {
+  const rows = chanceRows(); if (!rows.length) return;
+  const isLoss = r => !!prizes.find(p => p.id === r.id)?.is_loss;
+  if (e.target.id === 'chFill') {
+    const wins = rows.filter(r => !isLoss(r)).reduce((s, r) => s + r.v, 0), losses = rows.filter(isLoss);
+    if (!losses.length) return chMsg('err', 'Esta roleta não tem nenhum "Não foi dessa vez" ativo para completar.');
+    if (wins > 100) return chMsg('err', `Só os prêmios já somam ${fmtPct(wins)}. Diminua as chances deles ou use "Ajustar tudo para 100%".`);
+    const L = losses.reduce((s, r) => s + r.v, 0), rest = 100 - wins;
+    const vals = rows.map(r => isLoss(r) ? (L ? rest * r.v / L : rest / losses.length) : r.v);
+    const fixed = fix100(vals, rows.map((r, i) => isLoss(r) ? i : -1).filter(i => i >= 0));
+    rows.forEach((r, i) => { r.el.value = round3(fixed[i]); }); paintChances();
+  } else if (e.target.id === 'chScale') {
+    const sum = rows.reduce((s, r) => s + r.v, 0);
+    const fixed = fix100(rows.map(r => r.v * 100 / sum)); rows.forEach((r, i) => { r.el.value = round3(fixed[i]); }); paintChances();
+  } else if (e.target.id === 'chUndo') {
+    rows.forEach(r => { r.el.value = prizes.find(p => p.id === r.id).probability; }); paintChances();
+  } else if (e.target.id === 'chSave') {
+    e.target.disabled = true;
+    try {
+      await api('/api/admin/prizes/chances', { method: 'PUT', body: { wheel: pvKind, items: rows.map(r => ({ id: r.id, probability: round3(r.v) })) } });
+      await loadPrizes(); chMsg('ok', 'Chances salvas! A roleta já está usando os novos números.');
+    } catch (err) { chMsg('err', err.message); e.target.disabled = false; }
+  }
+});
+// 1 a cada N giros: com uma casa quando é pouco (8% = 1 a cada 12,5)
+function everyN(ch) { const n = 1 / ch; return n < 100 ? (Math.round(n * 10 + 1e-9) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : Math.round(n).toLocaleString('pt-BR'); }
+function chMsg(kind, text) { const m = $('#chMsg'); if (m) { m.className = 'msg ' + kind; m.textContent = text; } }
+$('#prizesBody').addEventListener('input', e => { if (e.target.classList.contains('prob-in')) paintChances(); });
+$('#inactiveToggle').onclick = () => { showInactive = !showInactive; loadPrizes(); };
 
 function resetPrizeForm() {
   const f = $('#prizeForm'); f.reset(); f.id.value = ''; f.active.checked = true; $('#prizeWheel').value = pvKind;
@@ -446,7 +527,7 @@ $('#prizeForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   const body = { name: f.name.value, quantity: f.quantity.value, probability: f.probability.value,
-                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked, wheel: f.wheel.value, big: f.big.checked, value: f.value.value };
+                 color: f.color.value, is_loss: f.is_loss.checked, active: f.active.checked, wheel: f.wheel.value, big: f.big.checked, value: f.value.value, coins: f.coins.value };
   try {
     await api(f.id.value ? `/api/admin/prizes/${f.id.value}` : '/api/admin/prizes', { method: f.id.value ? 'PUT' : 'POST', body });
     $('#prizeMsg').className = 'msg ok'; $('#prizeMsg').textContent = 'Prêmio salvo!';
@@ -467,7 +548,8 @@ $('#prizesBody').onclick = async e => {
     f.id.value = p.id; f.name.value = p.name; f.quantity.value = p.quantity ?? ''; f.probability.value = p.probability;
     f.color.value = p.color; f.is_loss.checked = !!p.is_loss; f.active.checked = !!p.active;
     f.wheel.value = p.wheel || 'normal'; f.big.checked = !!p.big;
-    f.value.value = p.value_cents == null ? '' : String(p.value_cents / 100).replace('.', ',');
+    f.value.value = p.value_cents == null || p.coins ? '' : String(p.value_cents / 100).replace('.', ',');
+    f.coins.value = p.coins || '';
     $('#prizeFormTitle').textContent = 'Editar prêmio'; f.scrollIntoView({ behavior: 'smooth' });
   } else if (confirm(`Excluir "${p.name}"?`)) {
     const r = await api(`/api/admin/prizes/${p.id}`, { method: 'DELETE' });
@@ -557,6 +639,7 @@ const EVENT_NAMES = {
   referral_rejected: ['Convite recusado', 'bad'],
   code_invalid: ['Código de coins errado', 'wait'],
   prizes_rebalanced: ['Probabilidades ajustadas', 'ok'],
+  prizes_chances: ['Chances da roleta salvas', 'ok'],
   room_changed: ['Sala alterada', 'ok'],
   auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
   user_blocked: ['Usuário bloqueado', 'wait'], user_unblocked: ['Usuário desbloqueado', 'ok'],

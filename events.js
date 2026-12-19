@@ -25,7 +25,10 @@ function valueFromName(name) {
       if (v !== null) db.prepare('UPDATE prizes SET value_cents = ? WHERE id = ?').run(v, p.id);
     }
   }
+  // prêmio em coins: entra no saldo do jogador na hora (0 = prêmio comum, entregue pelo admin)
+  if (!cols.includes('coins')) db.exec('ALTER TABLE prizes ADD COLUMN coins INTEGER NOT NULL DEFAULT 0');
   const scols = db.prepare('PRAGMA table_info(spins)').all().map(c => c.name);
+  if (!scols.includes('coins')) db.exec('ALTER TABLE spins ADD COLUMN coins INTEGER NOT NULL DEFAULT 0');      // coins creditados no giro
   if (!scols.includes('legendary')) db.exec('ALTER TABLE spins ADD COLUMN legendary INTEGER NOT NULL DEFAULT 0');
 }
 

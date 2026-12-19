@@ -340,9 +340,9 @@ function renderHistory(spins) {
   $('#history').innerHTML = spins.length ? spins.map(s => `<li>
       <div class="row-main"><span class="dot-ic ${s.is_loss ? 'lose' : 'win'}">${ic(s.is_loss ? 'frown' : 'trophy')}</span>
         <div><span class="title">${esc(s.prize_name)}</span>
-        <small>${fmtDate(s.created_at)}${!s.is_loss ? ` · ${esc(s.code)}` : ''}</small></div></div>
+        <small>${fmtDate(s.created_at)}${!s.is_loss && s.code ? ` · ${esc(s.code)}` : ''}</small></div></div>
       ${s.redeem ? `<a class="btn sm ${s.redeem.channel}" href="${esc(s.redeem.url)}" target="_blank" rel="noopener" data-msg="${esc(s.redeem.message)}" data-ch="${s.redeem.channel}">Resgatar</a>`
-        : !s.is_loss ? `<span class="tag ${s.delivered ? 'ok' : 'wait'}">${s.delivered ? 'entregue' : 'a resgatar'}</span>` : ''}
+        : s.coins ? `<span class="tag ok">+${s.coins} no saldo</span>` : !s.is_loss ? `<span class="tag ${s.delivered ? 'ok' : 'wait'}">${s.delivered ? 'entregue' : 'a resgatar'}</span>` : ''}
     </li>`).join('') : '<li class="empty">Nenhum giro ainda. Sua sorte começa aqui.</li>';
 }
 
@@ -437,7 +437,7 @@ function showSummary(results, { title, again = 0, note = '' }) {
   $('#multiTitle').textContent = title;
   $('#multiSub').textContent = won.length ? `Você ganhou ${won.length} ${won.length === 1 ? 'prêmio' : 'prêmios'}!` : 'Não foi dessa vez... a sorte pode estar no próximo!';
   $('#multiList').innerHTML = won.map(w => `<li class="mw${w.prize.big ? ' big' : ''}">
-      <span class="mw-name">${ic('trophy')}<span><b>${esc(w.prize.name)}</b><small>Código do resgate <b>${esc(w.code)}</b></small></span></span>
+      <span class="mw-name">${ic('trophy')}<span><b>${esc(w.prize.name)}</b><small>${w.prize.coins ? `+${w.prize.coins} ${w.prize.coins === 1 ? 'coin' : 'coins'} já no seu saldo` : `Código do resgate <b>${esc(w.code)}</b>`}</small></span></span>
       ${w.redeem ? `<a class="btn sm cta ${w.redeem.channel}" href="${esc(w.redeem.url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener" data-ch="${w.redeem.channel}" data-msg="${esc(w.redeem.message).replace(/"/g, '&quot;')}">Resgatar</a>` : ''}
     </li>`).join('') + (lost ? `<li class="mw lost"><span class="mw-name">${ic('frown')}<span><b>${lost}× Não foi dessa vez</b></span></span></li>` : '');
   $('#multiNote').textContent = note || (won.length ? 'Os prêmios também ficam no seu histórico, com o botão de resgate.' : '');
@@ -521,12 +521,14 @@ function showResult(r) {
   $('#resIcon').innerHTML = ic(won ? 'trophy' : 'frown');
   $('#resKicker').textContent = won ? 'PARABÉNS, VOCÊ GANHOU' : 'NÃO FOI DESSA VEZ';
   $('#resTitle').textContent = won ? r.prize.name : 'Quase lá!';
+  const coins = won && r.prize.coins;   // prêmio em coins: já entrou no saldo
   $('#resText').textContent = won
-    ? (r.redeem ? 'Clique no botão abaixo e fale com a gente para resgatar seu prêmio.' : 'O organizador vai entrar em contato para a entrega do seu prêmio.')
+    ? (coins ? `Os ${coins} ${coins === 1 ? 'coin já está' : 'coins já estão'} no seu saldo. Agora você tem ${r.tokens}.`
+      : r.redeem ? 'Clique no botão abaixo e fale com a gente para resgatar seu prêmio.' : 'O organizador vai entrar em contato para a entrega do seu prêmio.')
     : (r.tokens > 0 ? `Você ainda tem ${r.tokens} ${r.tokens === 1 ? 'coin' : 'coins'}. A sorte pode estar no próximo giro!` : shopOn ? 'Compre mais coins e tente de novo.' : 'Participe das brincadeiras da plataforma para ganhar mais coins.');
 
-  $('#resCode').classList.toggle('hidden', !won);
-  if (won) $('#resCode').innerHTML = `Código do resgate <b>${esc(r.code)}</b>`;
+  $('#resCode').classList.toggle('hidden', !won || !r.code);
+  if (won && r.code) $('#resCode').innerHTML = `Código do resgate <b>${esc(r.code)}</b>`;
 
   const cta = $('#resCta');
   cta.classList.toggle('hidden', !(won && r.redeem));
@@ -536,7 +538,7 @@ function showResult(r) {
     cta.innerHTML = ctaLabel(r.redeem);
     cta.className = 'btn cta block lg ' + r.redeem.channel;
   }
-  $('#resAgain').classList.toggle('hidden', r.tokens < 1);
+  $('#resAgain').classList.toggle('hidden', r.tokens < spinCost());
   $('#resAgain').className = 'btn block ' + (won ? 'ghost' : 'primary');
   $('#resAgain').textContent = `Girar de novo · ${r.tokens} ${r.tokens === 1 ? 'coin' : 'coins'}`;
   $('#resultModal').classList.remove('hidden');

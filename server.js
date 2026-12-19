@@ -177,7 +177,7 @@ function publicUser(u) {
 // Prêmios que aparecem na roleta e podem sair: ativos, com estoque e probabilidade > 0
 // kind: chave da sala ('normal' = roleta de sempre, 'sala2'...'sala5') ou 'legendary' (Roleta Lendária)
 function wheelPrizes(kind = 'normal') {
-  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big, value_cents FROM prizes
+  return db.prepare(`SELECT id, name, color, is_loss, probability, quantity, big, value_cents, coins FROM prizes
     WHERE active = 1 AND probability > 0 AND (quantity IS NULL OR quantity > 0) AND wheel = ? ORDER BY sort, id`).all(kind);
 }
 const publicPrize = p => ({ id: p.id, name: p.name, color: p.color, is_loss: !!p.is_loss });
@@ -326,9 +326,9 @@ app.post('/api/login', af.limit('login', 20, 900_000), (req, res) => {
 app.post('/api/logout', (req, res) => { res.clearCookie('session'); res.json({ ok: true }); });
 
 app.get('/api/me', requireUser, (req, res) => {
-  const spins = db.prepare('SELECT id, code, prize_name, is_loss, delivered, created_at FROM spins WHERE user_id = ? ORDER BY id DESC LIMIT 20')
+  const spins = db.prepare('SELECT id, code, prize_name, is_loss, delivered, created_at, coins FROM spins WHERE user_id = ? ORDER BY id DESC LIMIT 20')
     .all(req.user.id)
-    .map(s => ({ ...s, code: spinCode(s), redeem: !s.delivered ? redeemFor(req.user, s) : null }));
+    .map(s => ({ ...s, code: s.coins ? null : spinCode(s), redeem: !s.delivered && !s.coins ? redeemFor(req.user, s) : null }));
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   res.json({ user: publicUser(fresh), spins, welcome: bonus.welcomeStatus(fresh) });
 });
@@ -503,7 +503,7 @@ function spinBatch(req, count) {
     let prizes = wheelPrizes(kind);
     if (!prizes.length || prizes.reduce((s, p) => s + p.probability, 0) <= 0) throw fail(503, 'A roleta está sem prêmios no momento.');
     const wheel = prizes.map(publicPrize);   // a roleta como estava na hora (a animação para no lugar certo)
-    const results = [];
+    const results = []; let credited = 0;
     for (let i = 0; i < count; i++) {
       if (i) prizes = wheelPrizes(kind);
       const total = prizes.reduce((s, p) => s + p.probability, 0);
@@ -513,22 +513,26 @@ function spinBatch(req, count) {
       let prize = prizes[prizes.length - 1];
       for (const p of prizes) { if (r < p.probability) { prize = p; break; } r -= p.probability; }
       if (prize.quantity !== null) db.prepare('UPDATE prizes SET quantity = quantity - 1 WHERE id = ? AND quantity > 0').run(prize.id);
-      const code = prize.is_loss ? null : af.redeemCode();
-      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device, legendary, room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device, legendary ? 1 : 0, roomKey);
+      // prêmio em coins: entra no saldo na hora (já sai como entregue, sem código de resgate)
+      const coins = !prize.is_loss && prize.coins > 0 ? prize.coins : 0;
+      const code = prize.is_loss || coins ? null : af.redeemCode();
+      const ins = db.prepare('INSERT INTO spins (user_id, prize_id, prize_name, is_loss, code, ip, device, legendary, room, coins, delivered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(req.user.id, prize.id, prize.name, prize.is_loss, code, req.ip, req.device, legendary ? 1 : 0, roomKey, coins, coins ? 1 : 0);
+      credited += coins;
       const spin = { id: Number(ins.lastInsertRowid), code, prize_name: prize.name, is_loss: prize.is_loss };
-      results.push({ prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss, big: !!prize.big && !prize.is_loss }, code, redeem: redeemFor(req.user, spin) });
+      results.push({ prize: { id: prize.id, name: prize.name, is_loss: !!prize.is_loss, big: !!prize.big && !prize.is_loss, coins }, code, redeem: coins ? null : redeemFor(req.user, spin) });
     }
     // só desconta se ainda houver coins (cliques simultâneos não deixam o saldo negativo)
     const charge = cost * results.length;
     if (!db.prepare('UPDATE users SET tokens = tokens - ? WHERE id = ? AND tokens >= ?').run(charge, req.user.id, charge).changes)
       throw fail(400, 'Você não tem coins para girar.');
-    return { results, wheel, legendary, cost, room: roomKey, roomName: room.name, tokens: user.tokens - charge };
+    if (credited) db.prepare('UPDATE users SET tokens = tokens + ? WHERE id = ?').run(credited, req.user.id);
+    return { results, wheel, legendary, cost, room: roomKey, roomName: room.name, credited, tokens: user.tokens - charge + credited };
   });
 }
 // aviso para o admin: prêmios para entregar
 function notifyPrizes(req, b) {
-  const won = b.results.filter(x => !x.prize.is_loss);
+  const won = b.results.filter(x => !x.prize.is_loss && !x.prize.coins);   // prêmios em coins já entraram no saldo: nada a entregar
   if (!won.length) return;
   if (won.length === 1) return activity.add('prize_won', { link: 'spins:' + won[0].code, title: `🏆 ${req.user.name} ganhou ${won[0].prize.name}`,
     body: `Código do resgate ${won[0].code}${b.legendary ? ' · Roleta Lendária' : b.room !== 'normal' ? ' · ' + b.roomName : ''}. Entregue quando o ganhador chamar.` });
@@ -857,18 +861,24 @@ function validPrize(b) {
     value_cents = Math.round(Number(String(b.value).replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100);
     if (!Number.isInteger(value_cents) || value_cents < 0 || value_cents > 100_000_000) return { error: 'Valor do prêmio inválido.' };
   } else value_cents = events.valueFromName(name);
+  // prêmio em coins (entra no saldo na hora): o valor dele sai do preço do coin, na calculadora
+  const coins = b.coins === undefined || b.coins === null || String(b.coins).trim() === '' ? 0 : Number(b.coins);
+  if (!Number.isInteger(coins) || coins < 0 || coins > 100000) return { error: 'Prêmio em coins: um número inteiro de 0 a 100.000.' };
+  if (coins && b.is_loss) return { error: 'Um prêmio em coins não pode ser "não ganhou nada".' };
+  if (coins) value_cents = null;
   return { name, color, quantity, probability, is_loss: b.is_loss ? 1 : 0, active: b.active === false ? 0 : 1,
-    wheel: wheelKind(b.wheel), big: b.big && !b.is_loss ? 1 : 0, value_cents };
+    wheel: wheelKind(b.wheel), big: b.big && !b.is_loss ? 1 : 0, value_cents, coins };
 }
 
 // Calculadora de retorno: quanto cada giro paga em média em prêmios, comparado com o que o jogador paga pelo giro
 function economics(kind) {
   const live = wheelPrizes(kind), total = live.reduce((s, p) => s + p.probability, 0);
   const coins = kind === 'legendary' ? events.legendConfig().cost : (rooms.get(kind) || { cost: 1 }).cost;
-  const priceCents = shop.getConfig().tokenPriceCents * coins;
+  const unit = shop.getConfig().tokenPriceCents, priceCents = unit * coins;
   const prizes = live.map(p => {
     const chance = total ? p.probability / total : 0;
-    return { id: p.id, name: p.name, is_loss: !!p.is_loss, probability: p.probability, value_cents: p.is_loss ? 0 : p.value_cents,
+    if (p.coins > 0) p.value_cents = p.coins * unit;   // prêmio em coins vale o preço dos coins
+    return { id: p.id, name: p.name, is_loss: !!p.is_loss, coins: p.coins || 0, probability: p.probability, value_cents: p.is_loss ? 0 : p.value_cents,
       chance, one_in: chance ? Math.round(1 / chance) : null, ev_cents: chance * (p.is_loss ? 0 : (p.value_cents || 0)) };
   });
   const ev = prizes.reduce((s, p) => s + p.ev_cents, 0);
@@ -876,22 +886,53 @@ function economics(kind) {
     win_chance: prizes.filter(p => !p.is_loss).reduce((s, p) => s + p.chance, 0),
     missing: prizes.filter(p => !p.is_loss && p.value_cents == null).map(p => p.name), prizes };
 }
-// Ajuste: multiplica as chances dos prêmios (mantém as de "não ganhou") até o retorno ficar no valor pedido.
-// Com w = pesos dos prêmios, L = soma dos "não ganhou", V = Σ w·valor e W = Σ w:  retorno(f) = f·V / (L + f·W) / preço
+// Arredonda chances para 3 casas mantendo a soma exatamente em 100% (a sobra vai para a maior fatia)
+function exact100(list) {
+  const units = list.map(x => Math.max(0, Math.round(x.to * 1000)));   // em milésimos de %
+  const diff = 100000 - units.reduce((a, b) => a + b, 0);
+  if (diff && units.length) { const i = units.indexOf(Math.max(...units)); units[i] = Math.max(0, units[i] + diff); }
+  return list.map((x, i) => ({ ...x, to: units[i] / 1000 }));
+}
+// Ajuste do retorno: multiplica as chances dos prêmios pelo mesmo fator e os "Não foi dessa vez" completam até 100%.
+// Com c = chance atual (soma 100), V = Σ c·valor dos prêmios:  retorno(g) = g·V / 100 / preço  →  g = 100·alvo / V
 function rebalance(kind, rtpPercent) {
   const e = economics(kind);
   if (!e.price_cents) throw fail(400, 'Defina o preço do coin na aba Loja de coins para calcular o retorno.');
   if (e.missing.length) throw fail(400, `Informe o valor de: ${e.missing.join(', ')}.`);
-  const wins = e.prizes.filter(p => !p.is_loss), L = e.prizes.filter(p => p.is_loss).reduce((s, p) => s + p.probability, 0);
+  const wins = e.prizes.filter(p => !p.is_loss), losses = e.prizes.filter(p => p.is_loss);
   if (!wins.length) throw fail(400, 'Não há prêmios ativos nesta roleta.');
-  if (!L) throw fail(400, 'Adicione pelo menos um "Não foi dessa vez" ativo: é ele que equilibra as chances.');
-  const T = rtpPercent / 100 * e.price_cents, W = wins.reduce((s, p) => s + p.probability, 0), V = wins.reduce((s, p) => s + p.probability * (p.value_cents || 0), 0);
-  if (V - T * W <= 0) throw fail(400, 'Esse retorno é alto demais para os valores destes prêmios. Escolha um retorno menor.');
-  const f = T * L / (V - T * W);
-  const changes = wins.map(p => ({ id: p.id, name: p.name, from: p.probability, to: Math.min(100, Math.max(0.001, Math.round(p.probability * f * 1000) / 1000)) }));
-  // retorno de verdade depois de arredondar
-  const W2 = changes.reduce((s, c) => s + c.to, 0), V2 = changes.reduce((s, c) => s + c.to * (wins.find(w => w.id === c.id).value_cents || 0), 0);
-  return { factor: f, before: e.rtp, after: V2 / (L + W2) / e.price_cents, win_chance_after: W2 / (L + W2), changes };
+  if (!losses.length) throw fail(400, 'Adicione pelo menos um "Não foi dessa vez" ativo: é ele que completa os 100%.');
+  const c = p => p.chance * 100;                                       // chance atual em %
+  const T = rtpPercent / 100 * e.price_cents, V = wins.reduce((s, p) => s + c(p) * (p.value_cents || 0), 0);
+  if (V <= 0) throw fail(400, 'Os prêmios desta roleta estão sem valor: informe o valor de cada um.');
+  const g = 100 * T / V, W = wins.reduce((s, p) => s + c(p), 0) * g;
+  if (W >= 100) throw fail(400, 'Esse retorno é alto demais para os valores destes prêmios. Escolha um retorno menor.');
+  const L = losses.reduce((s, p) => s + c(p), 0);
+  const plan = exact100([
+    ...wins.map(p => ({ id: p.id, name: p.name, is_loss: false, from: p.probability, to: Math.max(c(p) > 0 ? 0.001 : 0, c(p) * g) })),
+    ...losses.map(p => ({ id: p.id, name: p.name, is_loss: true, from: p.probability, to: (100 - W) * (L ? c(p) / L : 1 / losses.length) })),
+  ]);
+  const val = id => (e.prizes.find(p => p.id === id).value_cents || 0);
+  const ev = plan.reduce((s, x) => s + x.to / 100 * (x.is_loss ? 0 : val(x.id)), 0);
+  return { factor: g, before: e.rtp, after: ev / e.price_cents, win_chance_after: plan.filter(x => !x.is_loss).reduce((s, x) => s + x.to, 0) / 100, changes: plan };
+}
+
+// Salva as chances de uma roleta de uma vez. A soma dos prêmios que podem sair (ativos e com estoque) precisa dar 100%:
+// assim o número digitado é exatamente a chance real.
+function saveChances(kind, items) {
+  if (!Array.isArray(items) || !items.length || items.length > 200) throw fail(400, 'Nenhuma chance para salvar.');
+  return tx(() => {
+    const own = new Map(db.prepare('SELECT id, active, quantity FROM prizes WHERE wheel = ?').all(kind).map(p => [p.id, p]));
+    for (const it of items) {
+      const id = Number(it.id), pr = Number(it.probability);
+      if (!own.has(id)) throw fail(400, 'Prêmio de outra roleta na lista.');
+      if (!Number.isFinite(pr) || pr < 0 || pr > 100 || Math.abs(pr * 1000 - Math.round(pr * 1000)) > 1e-6) throw fail(400, 'Cada chance deve ficar entre 0 e 100%, com até 3 casas decimais.');
+      db.prepare('UPDATE prizes SET probability = ? WHERE id = ?').run(pr, id);
+    }
+    const sum = db.prepare('SELECT COALESCE(SUM(probability), 0) s FROM prizes WHERE wheel = ? AND active = 1 AND (quantity IS NULL OR quantity > 0)').get(kind).s;
+    if (Math.abs(sum - 100) > 0.0005) throw fail(400, `As chances somam ${String(+sum.toFixed(3)).replace('.', ',')}%. Elas precisam somar 100%.`);
+    return { ok: true, sum: 100 };
+  });
 }
 
 app.get('/api/admin/prizes', (req, res) => {
@@ -915,16 +956,24 @@ app.post('/api/admin/prizes', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
   const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 s FROM prizes').get().s;   // entra no fim da roleta
-  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big, sort, value_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, sort, p.value_cents);
+  db.prepare('INSERT INTO prizes (name, color, quantity, probability, is_loss, active, wheel, big, sort, value_cents, coins) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, sort, p.value_cents, p.coins);
   res.json({ ok: true });
 });
 
+// (antes de /prizes/:id, senão "chances" seria lido como o id de um prêmio)
+app.put('/api/admin/prizes/chances', (req, res) => {
+  try {
+    const kind = wheelKind(req.body?.wheel), r = saveChances(kind, req.body?.items);
+    af.logEvent('prizes_chances', { req, detail: kind });
+    res.json(r);
+  } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao salvar as chances.' }); }
+});
 app.put('/api/admin/prizes/:id', (req, res) => {
   const p = validPrize(req.body || {});
   if (p.error) return res.status(400).json(p);
-  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=?, wheel=?, big=?, value_cents=? WHERE id=?')
-    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, p.value_cents, req.params.id);
+  const r = db.prepare('UPDATE prizes SET name=?, color=?, quantity=?, probability=?, is_loss=?, active=?, wheel=?, big=?, value_cents=?, coins=? WHERE id=?')
+    .run(p.name, p.color, p.quantity, p.probability, p.is_loss, p.active, p.wheel, p.big, p.value_cents, p.coins, req.params.id);
   if (!r.changes) return res.status(404).json({ error: 'Prêmio não encontrado.' });
   res.json({ ok: true });
 });
