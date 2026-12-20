@@ -1255,3 +1255,5 @@ body.rooms-on:not(.legend-on) .wheel-glow { background: radial-gradient(circle, 
 .chance-bar .econ-bad b { color: #ff8c97; } .chance-bar .econ-warn b { color: var(--warn); } .chance-bar .econ-ok b { color: var(--ok); }
 .chance-actions { margin-top: 12px; flex-wrap: wrap; }
 @media (max-width: 640px) { .chance-bar { grid-template-columns: minmax(0, 1fr); } }
+.update-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 9999; display: flex; gap: 12px; align-items: center;
+  background: #1c1c26; border: 1px solid #f5c451; color: #fff; padding: 10px 14px; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5); max-width: calc(100vw - 32px); font-size: 14px; }

@@ -551,9 +551,11 @@ $('#prizesBody').onclick = async e => {
     f.value.value = p.value_cents == null || p.coins ? '' : String(p.value_cents / 100).replace('.', ',');
     f.coins.value = p.coins || '';
     $('#prizeFormTitle').textContent = 'Editar prêmio'; f.scrollIntoView({ behavior: 'smooth' });
-  } else if (confirm(`Excluir "${p.name}"?`)) {
-    const r = await api(`/api/admin/prizes/${p.id}`, { method: 'DELETE' });
-    if (r.deactivated) alert('Esse prêmio já saiu em giros, então foi apenas desativado (o histórico foi mantido).');
+  } else if (confirm(p.won
+      ? `Excluir "${p.name}" de vez?\n\nEle já saiu ${p.won} ${p.won === 1 ? 'vez' : 'vezes'}. Esses giros continuam no histórico e nas entregas com o nome do prêmio.`
+      : `Excluir "${p.name}" de vez?`)) {
+    try { await api(`/api/admin/prizes/${p.id}`, { method: 'DELETE' }); }
+    catch (err) { alert(err.message); }
     loadPrizes();
   }
 };
@@ -639,6 +641,7 @@ const EVENT_NAMES = {
   referral_rejected: ['Convite recusado', 'bad'],
   code_invalid: ['Código de coins errado', 'wait'],
   prizes_rebalanced: ['Probabilidades ajustadas', 'ok'],
+  prize_deleted: ['Prêmio excluído', 'wait'],
   prizes_chances: ['Chances da roleta salvas', 'ok'],
   room_changed: ['Sala alterada', 'ok'],
   auto_approval_held: ['Conta suspeita: aprovação automática segurada', 'wait'],
@@ -1438,3 +1441,25 @@ $('#saCfgForm').onsubmit = async e => {
   try { sa.cfg = await api('/api/admin/support-config', { method: 'PUT', body }); saCfgFill(sa.cfg); $('#saCfgMsg').className = 'msg ok'; $('#saCfgMsg').textContent = 'Salvo! O botão já aparece assim no site.'; }
   catch (err) { $('#saCfgMsg').className = 'msg err'; $('#saCfgMsg').textContent = err.message; }
 };
+
+// ---------- versão nova do painel ----------
+// Se o painel ficou aberto durante uma atualização, avisa para recarregar (evita usar uma tela antiga).
+(() => {
+  const mine = (document.querySelector('script[src*="admin.js"]')?.getAttribute('src') || '').split('v=')[1];
+  if (!mine) return;
+  let shown = false, last = 0;
+  async function check() {
+    if (shown || document.hidden || Date.now() - last < 60000) return; last = Date.now();
+    try {
+      const html = await (await fetch('/admin', { cache: 'no-store' })).text();
+      const now = (html.match(/admin\.js\?v=([\w-]+)/) || [])[1];
+      if (!now || now === mine) return;
+      shown = true;
+      const bar = document.createElement('div'); bar.className = 'update-bar'; bar.id = 'updateBar';
+      bar.innerHTML = '<span>Saiu uma versão nova do painel.</span> <button class="btn sm primary" type="button">Recarregar</button>';
+      bar.querySelector('button').onclick = () => location.reload();
+      document.body.appendChild(bar);
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', check); addEventListener('focus', check); setInterval(check, 5 * 60000);
+})();

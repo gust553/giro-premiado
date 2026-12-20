@@ -541,7 +541,11 @@ function notifyPrizes(req, b) {
 }
 const spinError = (res, e) => { res.status(e.status || 500).json({ error: e.status ? e.message : 'Erro ao girar a roleta.' }); if (!e.status) console.error(e); };
 
-app.post('/api/spin', af.limit('spin', 60, 60_000), requireUser, (req, res) => {
+// Limite de giros por JOGADOR (não por rede: na internet do celular muita gente sai pelo mesmo IP da operadora).
+// Por rede fica só um teto alto, contra robôs.
+const perUser = (name, max, windowMs) => (req, res, next) => af.hit(`${name}:u${req.user.id}`, max, windowMs) ? next()
+  : (af.logEvent('rate_limited', { req, userId: req.user.id, detail: name }), res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' }));
+app.post('/api/spin', af.limit('spin_ip', 1200, 60_000), requireUser, perUser('spin', 60, 60_000), (req, res) => {
   const wait = af.spinCooldown(req.user.id);
   if (wait) return res.status(429).json({ error: `Aguarde ${wait}s para girar de novo.`, wait });
   try {
@@ -553,7 +557,7 @@ app.post('/api/spin', af.limit('spin', 60, 60_000), requireUser, (req, res) => {
 });
 
 // giro múltiplo (x5, x10, x50): vários giros num toque, com um resumo no fim
-app.post('/api/spin/multi', af.limit('spin_multi', 20, 60_000), requireUser, (req, res) => {
+app.post('/api/spin/multi', af.limit('spin_multi_ip', 400, 60_000), requireUser, perUser('spin_multi', 20, 60_000), (req, res) => {
   const count = Number(req.body?.count);
   if (!Number.isInteger(count) || count < 2 || count > MAX_MULTI) return res.status(400).json({ error: `Escolha de 2 a ${MAX_MULTI} giros.` });
   const wait = af.spinCooldown(req.user.id);
@@ -1011,11 +1015,17 @@ app.post('/api/admin/prizes/:id/move', (req, res) => {
 });
 
 app.delete('/api/admin/prizes/:id', (req, res) => {
-  // mantém histórico: se já saiu em algum giro, só desativa
-  const used = db.prepare('SELECT 1 FROM spins WHERE prize_id = ?').get(req.params.id);
-  if (used) db.prepare('UPDATE prizes SET active = 0 WHERE id = ?').run(req.params.id);
-  else db.prepare('DELETE FROM prizes WHERE id = ?').run(req.params.id);
-  res.json({ ok: true, deactivated: !!used });
+  // apaga de verdade. Os giros antigos guardam o nome do prêmio (prize_name), então o histórico
+  // e as entregas pendentes continuam aparecendo; só o vínculo com o prêmio apagado é solto.
+  const p = db.prepare('SELECT id, name, wheel FROM prizes WHERE id = ?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Prêmio não encontrado (talvez já tenha sido excluído).' });
+  const won = db.prepare('SELECT COUNT(*) c FROM spins WHERE prize_id = ?').get(p.id).c;
+  tx(() => {
+    db.prepare('UPDATE spins SET prize_id = NULL WHERE prize_id = ?').run(p.id);
+    db.prepare('DELETE FROM prizes WHERE id = ?').run(p.id);
+  });
+  af.logEvent('prize_deleted', { req, detail: `${p.name} (${p.wheel}) · já tinha saído ${won}x` });
+  res.json({ ok: true, deleted: true, won });
 });
 
 // configuração do resgate
@@ -1060,8 +1070,8 @@ app.get('/api/admin/spins', (req, res) => {
   if (req.query.pending === '1') where.push('s.is_loss = 0 AND s.delivered = 0');
   const q = String(req.query.q || '').trim().replace(/^#/, '');
   if (q) {
-    where.push('(s.code LIKE ? OR CAST(s.id AS TEXT) = ? OR u.name LIKE ? OR u.email LIKE ? OR u.platform_id LIKE ?)');
-    args.push(`%${q.toUpperCase()}%`, q, `%${q}%`, `%${q}%`, `%${q}%`);
+    where.push('(s.code LIKE ? OR CAST(s.id AS TEXT) = ? OR u.name LIKE ? OR u.email LIKE ? OR u.platform_id LIKE ? OR s.prize_name LIKE ?)');
+    args.push(`%${q.toUpperCase()}%`, q, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
   const names = Object.fromEntries(rooms.list().map(r => [r.key, r.name]));
   res.json(db.prepare(`SELECT s.id, s.code, s.prize_name, s.is_loss, s.delivered, s.created_at, s.ip, s.room, s.legendary,
