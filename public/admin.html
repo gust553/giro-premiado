@@ -87,15 +87,23 @@
   </div>
 
   <!-- Usuários -->
-  <section data-panel="users" class="card">
-    <div class="row" style="margin-bottom:12px">
-      <input id="userSearch" placeholder="Buscar por nome, e-mail, telefone ou ID da plataforma" style="flex:1;min-width:220px">
+  <section data-panel="users" class="card users-panel">
+    <div class="users-top">
+      <input id="userSearch" type="search" placeholder="Buscar jogador: nome, e-mail, telefone, ID da plataforma ou #número" autocomplete="off" aria-label="Buscar jogador">
+      <select id="userSort" aria-label="Ordenar jogadores">
+        <option value="recent">Mais recentes</option>
+        <option value="login">Último acesso</option>
+        <option value="coins">Mais coins</option>
+        <option value="name">Nome (A–Z)</option>
+      </select>
     </div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Nome</th><th>Contato</th><th>ID plataforma</th><th>Status</th><th>Coins</th><th>Adicionar / remover coins</th><th></th></tr></thead>
-      <tbody id="usersBody"></tbody>
-    </table></div>
+    <div class="user-filters" id="userFilters" role="tablist" aria-label="Filtrar jogadores"></div>
+    <p class="hint users-count" id="usersCount"></p>
+    <div class="user-list" id="usersBody"></div>
+    <div class="users-more"><button class="btn ghost hidden" id="usersMore" type="button">Carregar mais</button></div>
   </section>
+  <div class="drawer-bg hidden" id="userDrawerBg"></div>
+  <aside class="drawer hidden" id="userDrawer" role="dialog" aria-modal="true" aria-label="Editar jogador"></aside>
 
   <!-- Prêmios -->
   <section data-panel="prizes" class="hidden">

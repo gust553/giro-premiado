@@ -92,7 +92,7 @@ function openLink(link) {
   if (!link) return;
   const [tab, arg] = link.split(/:(.*)/s);
   if (tab === 'shop' && arg) { $('#orderFilter').value = ''; $('#orderSearch').value = arg; }
-  if (tab === 'users') $('#userSearch').value = arg || '';
+  if (tab === 'users') { $('#userSearch').value = arg || ''; us.status = 'all'; us.autoOpen = !!arg; }
   if (tab === 'spins') { $('#spinSearch').value = arg || ''; $('#onlyPending').checked = false; }
   if (tab === 'support') sa.pendingOpen = Number(arg) || null;
   const btn = document.querySelector(`.admin-tabs button[data-tab="${tab}"]`);
@@ -186,110 +186,211 @@ async function loadStats() {
 }
 
 // ---------- usuários ----------
+// Lista enxuta (busca, filtros, ordem, páginas de 50). "Editar" abre um painel lateral com as abas Dados, Senha, Coins e Conta.
+const UF = [['all', 'Todos'], ['pending', 'Pendentes'], ['approved', 'Aprovados'], ['blocked', 'Bloqueados'], ['coins', 'Com coins'], ['linked', 'Contas ligadas'], ['review', 'Convite em análise']];
+const us = { status: 'all', offset: 0, list: [], open: null, tab: 'data' };
 let searchTimer;
-$('#userSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadUsers, 250); };
+$('#userSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadUsers(), 250); };
+$('#userSort').onchange = () => loadUsers();
+$('#userFilters').onclick = e => { const b = e.target.closest('[data-uf]'); if (!b) return; us.status = b.dataset.uf; loadUsers(); };
+$('#usersMore').onclick = () => loadUsers({ more: true });
 
-async function loadUsers() {
-  const users = await api('/api/admin/users?q=' + encodeURIComponent($('#userSearch').value));
-  $('#usersBody').innerHTML = users.map(u => `<tr data-id="${u.id}" data-verified="${u.verified}" data-blocked="${u.blocked}">
-    <td><b>${esc(u.name)}</b><br><small class="hint">desde ${fmtDate(u.created_at)}</small>
-      ${u.ref_name ? `<br><small class="hint">convidado por ${esc(u.ref_name)}${u.ref_status === 'review' ? ' · <b style="color:var(--gold)">em análise</b>' : ''}</small>` : ''}</td>
-    <td>${esc(u.email)}<br><small class="hint">${esc(fmtPhone(u.phone))}</small></td>
-    <td>${u.platform_id ? `<code>${esc(u.platform_id)}</code>` : '<span class="hint">—</span>'}</td>
-    <td>${u.blocked ? '<span class="badge bad">Bloqueado</span>' : u.verified ? '<span class="badge ok">Aprovado</span>' : '<span class="badge wait">Pendente</span>'}
-      ${u.linked ? `<br><span class="badge risk" title="Divide aparelho ou rede com outras contas">${u.linked} conta(s) ligada(s)</span>` : ''}</td>
-    <td><b style="font-size:18px">${u.tokens}</b></td>
-    <td><div class="row">
-      <input class="tok-input" type="number" value="1" ${u.verified ? '' : 'disabled title="Aprove a conta primeiro"'}>
-      <button class="btn primary sm" data-act="add" ${u.verified ? '' : 'disabled'}>+ Adicionar</button>
-      <button class="btn sm" data-act="sub">− Remover</button>
-    </div></td>
-    <td><div class="row">
-      <button class="btn sm ${u.verified ? 'ghost' : 'primary'}" data-act="verify">${u.verified ? 'Remover aprovação' : 'Aprovar conta'}</button>
-      <button class="btn sm ${u.blocked ? 'ghost' : 'danger'}" data-act="block">${u.blocked ? 'Desbloquear' : 'Bloquear'}</button>
-      <button class="btn sm" data-act="edit">Editar dados / senha</button>
-    </div></td>
-  </tr>`).join('') || '<tr><td colspan="7" class="hint">Nenhum usuário encontrado.</td></tr>';
+const initials = n => String(n || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const avaColor = id => `hsl(${(id * 47) % 360} 55% 42%)`;
+function lastSeen(s) {
+  if (!s) return 'nunca entrou';
+  const d = (Date.now() - new Date(s.replace(' ', 'T') + 'Z')) / 1000;
+  if (d < 60) return 'agora há pouco';
+  if (d < 3600) return `há ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `há ${Math.floor(d / 3600)} h`;
+  if (d < 86400 * 30) { const n = Math.floor(d / 86400); return `há ${n} ${n === 1 ? 'dia' : 'dias'}`; }
+  return fmtDate(s).split(',')[0];
+}
+const userBadges = u => (u.blocked ? '<span class="badge bad">Bloqueado</span>' : u.verified ? '<span class="badge ok">Aprovado</span>' : '<span class="badge wait">Pendente</span>')
+  + (u.linked ? ` <span class="badge risk" title="Divide aparelho ou rede com outras contas">${u.linked} ligada${u.linked > 1 ? 's' : ''}</span>` : '')
+  + (u.ref_status === 'review' ? ' <span class="badge wait">convite em análise</span>' : '');
+
+async function loadUsers({ more = false } = {}) {
+  const q = $('#userSearch').value.trim();
+  us.offset = more ? us.offset + 50 : 0;
+  const r = await api(`/api/admin/users/list?q=${encodeURIComponent(q)}&status=${us.status}&sort=${$('#userSort').value}&offset=${us.offset}`);
+  us.list = more ? us.list.concat(r.users) : r.users;
+  $('#userFilters').innerHTML = UF.filter(([k]) => k === 'all' || k === us.status || r.counts[k]).map(([k, label]) =>
+    `<button type="button" class="chip${k === us.status ? ' on' : ''}" data-uf="${k}" role="tab" aria-selected="${k === us.status}">${label} <span>${r.counts[k].toLocaleString('pt-BR')}</span></button>`).join('');
+  $('#usersCount').textContent = r.total ? `Mostrando ${us.list.length.toLocaleString('pt-BR')} de ${r.total.toLocaleString('pt-BR')} jogador${r.total > 1 ? 'es' : ''}${q ? ` para "${q}"` : ''}` : '';
+  $('#usersBody').innerHTML = us.list.map(u => `<div class="u-row" data-id="${u.id}">
+      <div class="u-ava" style="background:${avaColor(u.id)}" aria-hidden="true">${esc(initials(u.name))}</div>
+      <div class="u-main">
+        <div class="u-name"><b>${esc(u.name)}</b> ${userBadges(u)}</div>
+        <div class="u-sub">${esc(u.email)} · ${esc(fmtPhone(u.phone))}${u.platform_id ? ` · ID <code>${esc(u.platform_id)}</code>` : ''}</div>
+        <div class="u-meta">#${u.id} · desde ${fmtDate(u.created_at).split(',')[0]} · ${u.last_login_at ? 'último acesso ' + lastSeen(u.last_login_at) : 'nunca entrou'}${u.ref_name ? ` · convidado por ${esc(u.ref_name)}` : ''}</div>
+      </div>
+      <div class="u-coins"><b>${u.tokens.toLocaleString('pt-BR')}</b><small>coins</small></div>
+      <div class="u-actions">
+        ${!u.verified && !u.blocked ? '<button class="btn sm primary" data-act="verify" type="button">Aprovar</button>' : ''}
+        <button class="btn sm" data-act="edit" type="button">Editar</button>
+      </div>
+    </div>`).join('') || `<div class="u-empty">${q ? `Nenhum jogador encontrado para "${esc(q)}".` : 'Nenhum jogador neste filtro.'}</div>`;
+  $('#usersMore').classList.toggle('hidden', us.list.length >= r.total);
   loadStats();
+  // veio de um link (ex.: aviso de cadastro) e achou exatamente um jogador: já abre o painel dele
+  if (us.autoOpen) { const id = us.list.length === 1 ? us.list[0].id : null; us.autoOpen = false; if (id) openUser(id); }
 }
 
 $('#usersBody').onclick = async e => {
-  const btn = e.target.closest('button[data-act]'); if (!btn) return;
-  const tr = btn.closest('tr'), id = tr.dataset.id, act = btn.dataset.act;
-  const u = { verified: tr.dataset.verified === '1', blocked: tr.dataset.blocked === '1' };
-  if (act === 'edit') return openUserEdit(tr);
-  try {
-    if (act === 'add' || act === 'sub') {
-      const n = parseInt(tr.querySelector('.tok-input').value, 10);
-      if (!(n > 0)) return alert('Informe uma quantidade maior que zero.');
-      const body = { amount: act === 'add' ? n : -n };
-      try { await api(`/api/admin/users/${id}/tokens`, { method: 'POST', body }); }
-      catch (err) {
-        if (!err.data?.needsConfirm) throw err;
-        if (!confirm(err.message + '\n\nDar os coins mesmo assim?')) return;
-        await api(`/api/admin/users/${id}/tokens`, { method: 'POST', body: { ...body, force: true } });
-      }
-    } else if (act === 'verify') {
-      const r = await api(`/api/admin/users/${id}`, { method: 'PATCH', body: { verified: !u.verified } });
+  const row = e.target.closest('.u-row'); if (!row) return;
+  const btn = e.target.closest('button[data-act]'), id = Number(row.dataset.id);
+  if (btn?.dataset.act === 'verify') {
+    btn.disabled = true;
+    try {
+      const r = await api(`/api/admin/users/${id}`, { method: 'PATCH', body: { verified: true } });
       if (r.referral === 'review') alert('Conta aprovada. O convite desta conta foi para análise (mesmo aparelho ou rede de quem convidou). Veja na aba Afiliados.');
-    } else if (act === 'block') {
-      await api(`/api/admin/users/${id}`, { method: 'PATCH', body: { blocked: !u.blocked } });
-    }
-    loadUsers();
-  } catch (err) { alert(err.message); }
+      await loadUsers();
+    } catch (err) { alert(err.message); btn.disabled = false; }
+    return;
+  }
+  if (e.target.closest('a, code')) return;
+  openUser(id);
 };
 
-// ---------- editar dados do jogador / trocar senha ----------
+// ---------- painel do jogador ----------
 // senha fácil de ditar (sem 0/O, 1/l): 3 blocos de 4
 function newPassword() {
   const A = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint32Array(12));
   return [...r].map(x => A[x % A.length]).join('').replace(/(.{4})(?=.)/g, '$1-');
 }
-async function openUserEdit(tr) {
-  const open = tr.nextElementSibling?.classList.contains('edit-row');
-  document.querySelectorAll('#usersBody .edit-row').forEach(r => r.remove());
-  if (open) return;
-  let u; try { u = await api(`/api/admin/users/${tr.dataset.id}/profile`); } catch (err) { return alert(err.message); }
-  tr.insertAdjacentHTML('afterend', `<tr class="edit-row"><td colspan="7"><form class="user-edit" autocomplete="off">
-    <h4>Editar dados de ${esc(u.name)}</h4>
-    <div class="ue-grid">
-      <label>Nome<input name="name" value="${esc(u.name)}" maxlength="80" required></label>
-      <label>E-mail<input name="email" type="email" value="${esc(u.email)}" maxlength="120" required></label>
-      <label>Telefone (DDD + número)<input name="phone" value="${esc(u.phone)}" inputmode="tel" required></label>
-      <label>ID da plataforma<input name="platform_id" value="${esc(u.platform_id || '')}" placeholder="(vazio = sem ID)"></label>
-    </div>
-    <div class="ue-pass">
-      <label>Nova senha <small class="hint">(deixe vazio para não trocar)</small>
-        <div class="row"><input name="password" minlength="8" maxlength="200" placeholder="mínimo 8 caracteres" autocomplete="new-password"><button type="button" class="btn sm" data-ue="gen">Gerar senha</button></div></label>
-      <label class="check"><input type="checkbox" name="logoutAll" checked> Desconectar a conta dos aparelhos onde já está logada (recomendado)</label>
-    </div>
-    <div class="row"><button class="btn primary">Salvar</button><button type="button" class="btn ghost" data-ue="cancel">Cancelar</button><span class="msg" data-ue="msg"></span></div>
-    <div class="ue-done hidden" data-ue="done"></div>
-  </form></td></tr>`);
-  const row = tr.nextElementSibling, f = row.querySelector('form'), msg = row.querySelector('[data-ue=msg]');
-  row.querySelector('[data-ue=gen]').onclick = () => { f.password.value = newPassword(); f.password.type = 'text'; };
-  row.querySelector('[data-ue=cancel]').onclick = () => row.remove();
-  f.onsubmit = async e => {
-    e.preventDefault();
-    const btn = f.querySelector('button.primary'); btn.disabled = true; msg.className = 'msg'; msg.textContent = '';
-    const pass = f.password.value.trim();
+const fmtMoney = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function closeUser() {
+  us.open = null; $('#userDrawer').classList.add('hidden'); $('#userDrawerBg').classList.add('hidden'); document.body.classList.remove('drawer-open');
+}
+$('#userDrawerBg').onclick = closeUser;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && us.open) closeUser(); });
+
+async function openUser(id, tab) {
+  let u; try { u = await api(`/api/admin/users/${id}/details`); } catch (err) { return alert(err.message); }
+  const first = us.open !== u.id; us.open = u.id; if (tab) us.tab = tab; else if (first) us.tab = 'data';
+  const d = $('#userDrawer');
+  const T = [['data', 'Dados'], ['pass', 'Senha'], ['coins', 'Coins'], ['acc', 'Conta']];
+  d.innerHTML = `
+    <header class="dr-head">
+      <div class="u-ava big" style="background:${avaColor(u.id)}" aria-hidden="true">${esc(initials(u.name))}</div>
+      <div class="dr-title"><h3 id="udName">${esc(u.name)}</h3><div>${userBadges(u)}</div>
+        <small class="hint">#${u.id} · ${u.tokens.toLocaleString('pt-BR')} coins · ${u.last_login_at ? 'último acesso ' + lastSeen(u.last_login_at) : 'nunca entrou'}</small></div>
+      <button class="btn sm ghost dr-close" type="button" data-dr="close" aria-label="Fechar">✕</button>
+    </header>
+    <nav class="dr-tabs" role="tablist">${T.map(([k, l]) => `<button type="button" role="tab" data-drtab="${k}" class="${us.tab === k ? 'on' : ''}" aria-selected="${us.tab === k}">${l}</button>`).join('')}</nav>
+    <div class="dr-body">
+      <form class="dr-pane" data-pane="data" autocomplete="off">
+        <label>Nome<input name="name" value="${esc(u.name)}" maxlength="80" required></label>
+        <label>E-mail (é o login do jogador)<input name="email" type="email" value="${esc(u.email)}" maxlength="120" required></label>
+        <label>Telefone (DDD + número)<input name="phone" value="${esc(u.phone)}" inputmode="tel" required></label>
+        <label>ID da plataforma<input name="platform_id" value="${esc(u.platform_id || '')}" placeholder="vazio = sem ID"></label>
+        <div class="row"><button class="btn primary">Salvar dados</button><span class="msg" data-msg></span></div>
+      </form>
+      <form class="dr-pane" data-pane="pass" autocomplete="off">
+        ${u.locked ? '<p class="dr-warn">Esta conta está <b>travada</b> por muitas senhas erradas. Trocar a senha destrava na hora.</p>' : ''}
+        <p class="hint" style="margin-top:0">Use quando o jogador esquecer a senha. Ele entra com o e-mail <b>${esc(u.email)}</b> e a senha nova.</p>
+        <label>Nova senha<div class="row"><input name="password" minlength="8" maxlength="200" placeholder="mínimo 8 caracteres" autocomplete="new-password" required>
+          <button type="button" class="btn sm" data-dr="gen">Gerar senha</button></div></label>
+        <label class="check"><input type="checkbox" name="logoutAll" checked> Desconectar a conta dos aparelhos onde já está logada (recomendado)</label>
+        <div class="row"><button class="btn primary">Trocar senha</button><span class="msg" data-msg></span></div>
+        <div class="ue-done hidden" data-dr="done"></div>
+      </form>
+      <form class="dr-pane" data-pane="coins" autocomplete="off">
+        <div class="dr-balance"><span class="hint">Saldo atual</span><b>${u.tokens.toLocaleString('pt-BR')}</b><span class="hint">coins</span></div>
+        ${u.verified && !u.blocked ? '' : `<p class="dr-warn">${u.blocked ? 'Conta bloqueada: dá para remover coins, mas não adicionar.' : 'Aprove a conta (aba Conta) antes de adicionar coins.'}</p>`}
+        <div class="dr-coins-in">
+          <label>Quantidade<input name="amount" type="number" min="1" max="10000" value="1" required></label>
+          <label>Motivo (opcional)<input name="reason" maxlength="200" placeholder="Ex.: bônus, correção, compra manual"></label>
+        </div>
+        <div class="row"><button class="btn primary" data-dir="1" ${u.verified && !u.blocked ? '' : 'disabled'}>+ Adicionar</button><button class="btn" data-dir="-1">− Remover</button><span class="msg" data-msg></span></div>
+        <h4>Últimos movimentos feitos pelo admin</h4>
+        <ul class="dr-list">${u.coins_log.map(l => `<li><b class="${l.amount > 0 ? 'pos' : 'neg'}">${l.amount > 0 ? '+' : ''}${l.amount}</b> <span>${esc(l.reason || '—')}</span> <small class="hint">${fmtDate(l.created_at)}</small></li>`).join('') || '<li class="hint">Nenhum ainda.</li>'}</ul>
+      </form>
+      <div class="dr-pane" data-pane="acc">
+        <div class="row dr-acc-btns">
+          <button class="btn sm ${u.verified ? 'ghost' : 'primary'}" type="button" data-dr="verify">${u.verified ? 'Remover aprovação' : 'Aprovar conta'}</button>
+          <button class="btn sm ${u.blocked ? 'ghost' : 'danger'}" type="button" data-dr="block">${u.blocked ? 'Desbloquear' : 'Bloquear conta'}</button>
+          <span class="msg" data-msg></span>
+        </div>
+        <dl class="dr-info">
+          <dt>Cadastro</dt><dd>${fmtDate(u.created_at)}</dd>
+          <dt>Último acesso</dt><dd>${u.last_login_at ? fmtDate(u.last_login_at) : 'nunca entrou'}</dd>
+          <dt>Giros</dt><dd>${u.stats.spins.toLocaleString('pt-BR')} · ${u.stats.wins.toLocaleString('pt-BR')} prêmio(s)${u.stats.pending ? ` · <b>${u.stats.pending} a entregar</b>` : ''}</dd>
+          <dt>Compras pagas</dt><dd>${u.stats.paid_orders} · ${fmtMoney(u.stats.paid_cents)}</dd>
+          <dt>Convidado por</dt><dd>${u.ref_name ? `${esc(u.ref_name)} (#${u.ref_id})${u.ref_status === 'review' ? ' · em análise' : ''}` : '—'}</dd>
+          <dt>Convidou</dt><dd>${u.stats.invited} jogador(es) · código <code>${esc(u.ref_code || '—')}</code></dd>
+          <dt>Contas ligadas</dt><dd>${u.linked ? `${u.linked} (mesmo aparelho ou rede) · veja na aba Antifraude` : 'nenhuma'}</dd>
+          <dt>IP do cadastro</dt><dd><code>${esc(u.reg_ip || '—')}</code></dd>
+          <dt>Último IP</dt><dd><code>${esc(u.last_ip || '—')}</code></dd>
+        </dl>
+        <h4>Últimos giros</h4>
+        <ul class="dr-list">${u.last_spins.map(s => `<li><span>${esc(s.prize_name)}</span> ${s.is_loss ? '' : s.coins ? '<span class="tag ok">no saldo</span>' : s.delivered ? '<span class="tag ok">entregue</span>' : `<span class="tag wait">a entregar · ${esc(s.code)}</span>`} <small class="hint">${fmtDate(s.created_at)}</small></li>`).join('') || '<li class="hint">Nenhum giro ainda.</li>'}</ul>
+      </div>
+    </div>`;
+  d.classList.remove('hidden'); $('#userDrawerBg').classList.remove('hidden'); document.body.classList.add('drawer-open');
+  const show = k => { us.tab = k; d.querySelectorAll('[data-drtab]').forEach(b => { b.classList.toggle('on', b.dataset.drtab === k); b.setAttribute('aria-selected', b.dataset.drtab === k); });
+    d.querySelectorAll('.dr-pane').forEach(p => p.classList.toggle('hidden', p.dataset.pane !== k)); };
+  show(us.tab);
+  d.querySelector('.dr-tabs').onclick = e => { const b = e.target.closest('[data-drtab]'); if (b) show(b.dataset.drtab); };
+  d.querySelector('[data-dr=close]').onclick = closeUser;
+  const pane = k => d.querySelector(`[data-pane="${k}"]`);
+  const say = (k, kind, text) => { const m = pane(k).querySelector('[data-msg]'); m.className = 'msg ' + kind; m.textContent = '  ' + text; };
+  const refresh = async (k, kind, text) => { await openUser(u.id, k); if (text) say(k, kind, text); loadUsers(); };
+  // Dados
+  pane('data').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
     try {
-      const r = await api(`/api/admin/users/${tr.dataset.id}/profile`, { method: 'PUT', body: {
-        name: f.name.value, email: f.email.value, phone: f.phone.value, platform_id: f.platform_id.value, password: pass || undefined, logoutAll: f.logoutAll.checked } });
-      msg.className = 'msg ok'; msg.textContent = r.changed.length ? '  Salvo: ' + r.changed.join(', ') : '  Nada mudou.';
-      if (pass) {
-        const done = row.querySelector('[data-ue=done]'); done.classList.remove('hidden');
-        done.innerHTML = `<b>Senha nova de ${esc(r.user.name)}:</b> <code>${esc(pass)}</code> <button type="button" class="btn sm" data-ue="copy">Copiar</button>
-          <p class="hint">Envie para o jogador (e-mail de login: <b>${esc(r.user.email)}</b>). Ela não aparece de novo depois que você fechar.</p>`;
-        done.querySelector('[data-ue=copy]').onclick = async ev => { try { await navigator.clipboard.writeText(pass); ev.target.textContent = 'Copiado!'; } catch { ev.target.textContent = 'Selecione e copie'; } };
-        f.password.value = '';
+      const r = await api(`/api/admin/users/${u.id}/profile`, { method: 'PUT', body: { name: f.name.value, email: f.email.value, phone: f.phone.value, platform_id: f.platform_id.value } });
+      await refresh('data', 'ok', r.changed.length ? 'Salvo: ' + r.changed.join(', ') : 'Nada mudou.');
+    } catch (err) { say('data', 'err', err.message); b.disabled = false; }
+  };
+  // Senha
+  const pf = pane('pass');
+  pf.querySelector('[data-dr=gen]').onclick = () => { pf.password.value = newPassword(); pf.password.type = 'text'; };
+  pf.onsubmit = async e => {
+    e.preventDefault(); const b = pf.querySelector('button.primary'), pass = pf.password.value.trim(); b.disabled = true;
+    try {
+      const r = await api(`/api/admin/users/${u.id}/profile`, { method: 'PUT', body: { password: pass, logoutAll: pf.logoutAll.checked } });
+      await openUser(u.id, 'pass');
+      const np = pane('pass'), done = np.querySelector('[data-dr=done]'); done.classList.remove('hidden');
+      done.innerHTML = `<b>Senha nova de ${esc(r.user.name)}:</b> <code>${esc(pass)}</code> <button type="button" class="btn sm" data-dr="copy">Copiar</button>
+        <p class="hint">Envie para o jogador (login: <b>${esc(r.user.email)}</b>). Ela não aparece de novo depois que você fechar.</p>`;
+      done.querySelector('[data-dr=copy]').onclick = async ev => { try { await navigator.clipboard.writeText(pass); ev.target.textContent = 'Copiado!'; } catch { ev.target.textContent = 'Selecione e copie'; } };
+      np.querySelector('[data-msg]').className = 'msg ok'; np.querySelector('[data-msg]').textContent = '  Senha trocada' + (pf.logoutAll.checked ? ' e aparelhos desconectados.' : '.');
+    } catch (err) { say('pass', 'err', err.message); b.disabled = false; }
+  };
+  // Coins
+  const cf = pane('coins');
+  cf.onsubmit = e => e.preventDefault();
+  cf.querySelectorAll('[data-dir]').forEach(b => b.onclick = async e => {
+    e.preventDefault();
+    const n = parseInt(cf.amount.value, 10); if (!(n > 0)) return say('coins', 'err', 'Informe uma quantidade maior que zero.');
+    const body = { amount: n * Number(b.dataset.dir), reason: cf.reason.value.trim() || undefined };
+    b.disabled = true;
+    try {
+      let r;
+      try { r = await api(`/api/admin/users/${u.id}/tokens`, { method: 'POST', body }); }
+      catch (err) {
+        if (!err.data?.needsConfirm) throw err;
+        if (!confirm(err.message + '\n\nDar os coins mesmo assim?')) { b.disabled = false; return; }
+        r = await api(`/api/admin/users/${u.id}/tokens`, { method: 'POST', body: { ...body, force: true } });
       }
-      const cells = tr.children;
-      cells[0].querySelector('b').textContent = r.user.name;
-      cells[1].innerHTML = `${esc(r.user.email)}<br><small class="hint">${esc(fmtPhone(r.user.phone))}</small>`;
-      cells[2].innerHTML = r.user.platform_id ? `<code>${esc(r.user.platform_id)}</code>` : '<span class="hint">—</span>';
-    } catch (err) { msg.className = 'msg err'; msg.textContent = '  ' + err.message; }
-    btn.disabled = false;
+      await refresh('coins', 'ok', `${body.amount > 0 ? 'Adicionado' : 'Removido'}. Saldo agora: ${r.tokens.toLocaleString('pt-BR')} coins.`);
+    } catch (err) { say('coins', 'err', err.message); b.disabled = false; }
+  });
+  // Conta
+  pane('acc').querySelector('[data-dr=verify]').onclick = async () => {
+    if (u.verified && !confirm(`Remover a aprovação de ${u.name}? A conta volta para "Pendente".`)) return;
+    try {
+      const r = await api(`/api/admin/users/${u.id}`, { method: 'PATCH', body: { verified: !u.verified } });
+      await refresh('acc', 'ok', u.verified ? 'Aprovação removida.' : r.referral === 'review' ? 'Conta aprovada. O convite foi para análise (aba Afiliados).' : 'Conta aprovada.');
+    } catch (err) { say('acc', 'err', err.message); }
+  };
+  pane('acc').querySelector('[data-dr=block]').onclick = async () => {
+    if (!u.blocked && !confirm(`Bloquear ${u.name}? A conta não consegue mais girar nem entrar.`)) return;
+    try { await api(`/api/admin/users/${u.id}`, { method: 'PATCH', body: { blocked: !u.blocked } }); await refresh('acc', 'ok', u.blocked ? 'Conta desbloqueada.' : 'Conta bloqueada.'); }
+    catch (err) { say('acc', 'err', err.message); }
   };
 }
 

@@ -660,6 +660,52 @@ app.get('/api/admin/users', (req, res) => {
   res.json(rows.map(u => ({ ...u, linked: linked[u.id] || 0 })));
 });
 
+// lista de jogadores do painel: busca, filtros (com contagem), ordem e páginas de 50
+const USER_FILTERS = {
+  all: '1 = 1', pending: 'u.verified = 0 AND u.blocked = 0', approved: 'u.verified = 1 AND u.blocked = 0',
+  blocked: 'u.blocked = 1', coins: 'u.tokens > 0', review: "u.ref_status = 'review'",
+};
+const USER_SORTS = { recent: 'u.id DESC', coins: 'u.tokens DESC, u.id DESC', login: "COALESCE(u.last_login_at, '') DESC, u.id DESC", name: 'u.name COLLATE NOCASE, u.id' };
+app.get('/api/admin/users/list', (req, res) => {
+  const raw = String(req.query.q || '').trim().slice(0, 120), where = [], args = [];
+  if (raw) {
+    // aceita nome, e-mail, ID da plataforma, código de convite, telefone (com ou sem máscara) e número da conta (#123)
+    const like = `%${raw}%`, digits = raw.replace(/\D/g, ''), id = (raw.match(/^#?(\d{1,9})$/) || [])[1];
+    where.push(`(u.name LIKE ? OR u.email LIKE ? OR u.platform_id LIKE ? OR u.ref_code LIKE ?${digits.length >= 4 ? ' OR u.phone LIKE ?' : ''}${id ? ' OR u.id = ?' : ''})`);
+    args.push(like, like, like, like); if (digits.length >= 4) args.push(`%${digits}%`); if (id) args.push(Number(id));
+  }
+  const linked = af.linkedCounts(), linkedIds = Object.keys(linked).map(Number).filter(Number.isInteger);
+  const filters = { ...USER_FILTERS, linked: linkedIds.length ? `u.id IN (${linkedIds.join(',')})` : '0' };
+  const base = where.length ? where.join(' AND ') : '1 = 1';
+  const counts = Object.fromEntries(Object.entries(filters).map(([k, f]) => [k, db.prepare(`SELECT COUNT(*) c FROM users u WHERE ${base} AND ${f}`).get(...args).c]));
+  const status = filters[req.query.status] ? String(req.query.status) : 'all';
+  const sort = USER_SORTS[req.query.sort] || USER_SORTS.recent;
+  const offset = Math.max(0, Math.min(1e6, parseInt(req.query.offset, 10) || 0)), limit = 50;
+  const users = db.prepare(`SELECT u.id, u.name, u.email, u.phone, u.platform_id, u.verified, u.blocked, u.tokens, u.created_at, u.last_login_at, u.ref_status, r.name AS ref_name
+    FROM users u LEFT JOIN users r ON r.id = u.referred_by WHERE ${base} AND ${filters[status]} ORDER BY ${sort} LIMIT ? OFFSET ?`).all(...args, limit, offset)
+    .map(u => ({ ...u, linked: linked[u.id] || 0 }));
+  res.json({ users, total: counts[status], counts, status, offset, limit });
+});
+
+// tudo sobre um jogador (painel "Editar"): dados, situação, números e últimos movimentos
+app.get('/api/admin/users/:id/details', (req, res) => {
+  const u = db.prepare(`SELECT u.id, u.name, u.email, u.phone, u.platform_id, u.verified, u.blocked, u.tokens, u.created_at, u.reg_ip, u.last_ip, u.last_login_at,
+      u.locked_until, u.ref_code, u.ref_status, r.id AS ref_id, r.name AS ref_name
+    FROM users u LEFT JOIN users r ON r.id = u.referred_by WHERE u.id = ?`).get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado.' });
+  const sp = db.prepare(`SELECT COUNT(*) spins, COALESCE(SUM(is_loss = 0), 0) wins, COALESCE(SUM(is_loss = 0 AND delivered = 0), 0) pending FROM spins WHERE user_id = ?`).get(u.id);
+  const paid = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount_cents), 0) cents FROM orders WHERE user_id = ? AND status = 'paid'`).get(u.id);
+  res.json({
+    ...u, locked: !!db.prepare("SELECT 1 FROM users WHERE id = ? AND locked_until > datetime('now')").get(u.id),
+    linked: af.linkedCounts()[u.id] || 0,
+    stats: { spins: sp.spins, wins: sp.wins, pending: sp.pending, paid_orders: paid.n, paid_cents: paid.cents,
+             invited: db.prepare('SELECT COUNT(*) c FROM users WHERE referred_by = ?').get(u.id).c },
+    coins_log: db.prepare('SELECT amount, reason, created_at FROM token_log WHERE user_id = ? ORDER BY id DESC LIMIT 15').all(u.id),
+    last_spins: db.prepare('SELECT id, code, prize_name, is_loss, delivered, coins, created_at FROM spins WHERE user_id = ? ORDER BY id DESC LIMIT 10').all(u.id)
+      .map(s => ({ ...s, code: s.is_loss ? null : spinCode(s) })),
+  });
+});
+
 app.patch('/api/admin/users/:id', (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
   if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
